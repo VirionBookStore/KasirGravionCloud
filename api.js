@@ -277,6 +277,78 @@
           return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
         });
       }
+      if (action === 'syncPush') {
+        var listTrx = Array.isArray(params.transaksi) ? params.transaksi : [];
+        if (listTrx.length === 0) {
+          return Promise.resolve({ ok: true, hasil: [] });
+        }
+
+        var hasilBatch = [];
+        return listTrx.reduce(function (chain, trx) {
+          return chain.then(function () {
+            var nowIso = new Date().toISOString();
+            var cid = String(trx.client_id || buatClientId('SYNC')).trim();
+            var idTrx = String(trx.id_transaksi || trx.id || ('TRX-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase()));
+            var srcItems = Array.isArray(trx.items) ? trx.items : (Array.isArray(trx.details) ? trx.details : []);
+
+            var cfPayload = {
+              header: {
+                id_transaksi: idTrx,
+                no_nota: String(trx.no_nota || idTrx),
+                waktu: String(trx.waktu || nowIso),
+                id_cabang: String(trx.id_cabang || '').trim(),
+                id_user: String(trx.id_user || '').trim(),
+                nama_kasir: String(trx.nama_kasir || '').trim(),
+                subtotal: Math.round(Number(trx.subtotal || 0)),
+                diskon: Math.round(Number(trx.diskon || 0)),
+                total: Math.round(Number(trx.total || 0)),
+                metode_bayar: String(trx.metode_bayar || 'TUNAI').trim(),
+                bayar: Math.round(Number(trx.bayar || 0)),
+                kembali: Math.round(Number(trx.kembali || 0)),
+                status: String(trx.status || 'SELESAI').trim(),
+                client_id: cid,
+                catatan: String(trx.catatan || '').trim()
+              },
+              details: srcItems.map(function (it, idx) {
+                var qty = Math.round(Number(it.qty || 0));
+                var harga = Math.round(Number(it.harga || 0));
+                var diskonItem = Math.round(Number(it.diskon_item || it.diskon || 0));
+                return {
+                  id_detail: String(it.id_detail || (idTrx + '-' + (idx + 1))),
+                  id_barang: String(it.id_barang || it.id || '').trim(),
+                  nama_barang: String(it.nama_barang || it.nama || '').trim(),
+                  varian: String(it.varian || 'Reguler').trim(),
+                  qty: qty,
+                  harga: harga,
+                  diskon_item: diskonItem,
+                  subtotal: Math.round(Number(it.subtotal || (qty * harga - diskonItem)))
+                };
+              })
+            };
+
+            return callCloudflare('/transaksi', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(cfPayload)
+            }, 15000).then(function (res) {
+              hasilBatch.push({
+                client_id: cid,
+                ok: true,
+                duplicate: !!res.duplicate,
+                id_transaksi: res.id_transaksi || idTrx
+              });
+            }).catch(function (err) {
+              hasilBatch.push({
+                client_id: cid,
+                ok: false,
+                error: err.message || String(err)
+              });
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          return { ok: true, hasil: hasilBatch };
+        });
+      }
       if (action === 'simpanTransaksi') {
         var stickyTrx = resolveStickyClientId(action, params);
         params.client_id = stickyTrx.clientId;
