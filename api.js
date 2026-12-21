@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var API_URL = 'https://script.google.com/macros/s/AKfycbyBrSwEFYQvfCbyHhJBl8ko4c1VW-JowhThdkMyHbubeu2-YPrAT9Bcg9lUAdKQJQZl/exec';
+  var API_URL = 'https://script.google.com/macros/s/AKfycbxHwXFejswZ4OxxWM1ulxg5dNcZ3WUTPe_e4ssxP2XfIOOhrSwLpUMV2WVBaUKnKqhy/exec';
   var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V2';
   var STICKY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   var ALLOW_JSONP_FALLBACK = true; // Set false setelah POST teruji lolos di GitHub Pages & APK
