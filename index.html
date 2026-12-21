@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="id" data-mode="terang">
+<head>
+<script src="tema.js"></script>
+<script>
+/* Set mode dari TEMA.mode sebelum render (tanpa kedip). */
+(function () {
+  var m = (window.TEMA && TEMA.mode) || 'terang';
+  if (m === 'auto') m = matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang';
+  document.documentElement.setAttribute('data-mode', m);
+})();
+</script>
+<link rel="stylesheet" href="tema.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kasir Gravion</title>
+<meta name="description" content="Aplikasi kasir offline untuk UMKM: produk, stok, struk, laporan.">
+<meta name="theme-color" content="#1f5f3f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gravion">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikon.png" type="image/png">
+<link rel="apple-touch-icon" href="ikon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="fontTema" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=laporan-supplier-ringkas-1">
+  <style>
+    .hanya-mobile { display: none; }
+    @media (max-width: 900px) {
+      .hanya-mobile { display: inline-flex; }
+    }
+  </style>
+</head>
+<body>
+<div id="bootError" role="alert" style="display:none;position:fixed;z-index:999999;inset:12px 12px auto;padding:16px;border:2px solid #b45309;border-radius:12px;background:#fff7ed;color:#7c2d12;font:14px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 8px 30px #0003">
+  <b>Aplikasi gagal dimuat</b>
+  <div id="bootErrorText" style="margin-top:6px"></div>
+  <div style="margin-top:8px;font-size:12px">Muat ulang halaman. Jika pesan ini tetap muncul, kirim tangkapan layar kepada pengelola.</div>
+</div>
+<script>
+(function () {
+  var selesai = false;
+  function tampil(pesan) {
+    var box = document.getElementById('bootError');
+    var isi = document.getElementById('bootErrorText');
+    if (!box || !isi) return;
+    selesai = true;
+    isi.textContent = String(pesan || 'Kesalahan tidak diketahui').slice(0, 1200);
+    box.style.display = 'block';
+  }
+  window.addEventListener('error', function (e) {
+    var target = e.target;
+    if (target && target !== window) {
+      // Kegagalan aset eksternal (GAS/JSONP, foto Drive, font/CDN) adalah
+      // kondisi jaringan yang wajar saat offline; jangan tutupi aplikasi lokal.
+      var sumber = target.src || target.href || '';
+      var tag = String(target.tagName || '').toUpperCase();
+      var sameOrigin = false;
+      try { sameOrigin = !!sumber && new URL(sumber, location.href).origin === location.origin; } catch (err) {}
+      var asetInti = sameOrigin && (tag === 'SCRIPT' || (tag === 'LINK' && /stylesheet/i.test(target.rel || '')));
+      if (!asetInti) return;
+      tampil('Gagal memuat berkas inti: ' + sumber);
+    } else {
+      tampil((e.message || 'JavaScript error') + (e.filename ? '\\n' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    tampil('Proses aplikasi gagal: ' + (r && r.stack ? r.stack : r && r.message ? r.message : r));
+  });
+  window.setTimeout(function () {
+    if (selesai) return;
+    var login = document.getElementById('layarMasuk');
+    var app = document.querySelector('.app');
+    if ((!login || login.hidden) && (!app || app.hidden || getComputedStyle(app).display === 'none')) {
+      tampil('Aplikasi belum berhasil menampilkan halaman login. Periksa koneksi dan pemuatan JavaScript. Waktu tunggu: 15 detik.');
+    }
+  }, 15000);
+})();
+</script>
+
+<!-- Layar masuk -->
+<section id="layarMasuk" class="masuk" hidden>
+  <div class="masuk-merek">
+    <div class="merek"><img class="logo" src="img/Logo.png" alt="Logo Gravion" width="32" height="32" style="object-fit:contain"><span>Kasir</span></div>
+    <div class="masuk-ilus" id="masukIlus" aria-hidden="true"></div>
+    <p class="masuk-slogan">Jualan cepat, stok rapi,<br>laporan beres, tanpa internet.</p>
+  </div>
+  <div class="masuk-form">
+  <div class="masuk-kartu">
+    <h1 id="masukToko" data-tema-nama>Kasir Gravion</h1>
+    <p class="redup">Masuk menggunakan username dan password. Login tetap menggunakan cara yang sama saat internet terputus, selama akun dan data sudah pernah disiapkan di perangkat ini.</p>
+    <form id="formLoginOnline" class="form" autocomplete="on" style="margin:16px 0 20px;text-align:left">
+      <label>Username<input name="username" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="tombol utama" type="submit" style="width:100%">Login</button>
+      <p id="loginOnlineStatus" class="redup kecil" aria-live="polite" style="min-height:18px;margin:8px 0 0"></p>
+    </form>
+  </div>
+  </div>
+</section>
+
+<div id="aplikasi" class="app" hidden>
+  <nav class="samping">
+    <div class="merek"><img class="logo" src="img/Logo.png" alt="Logo Gravion" width="32" height="32" style="object-fit:contain"><span id="namaTokoNav" data-tema-nama>Kasir Gravion</span></div>
+    <button class="nav aktif" data-hal="kasir"><svg data-icon-svg="nav-kasir" viewBox="0 0 24 24"><path d="M3 5h18v10H3zM7 19h10M12 15v4"/></svg><span>Kasir</span></button>
+    <button class="nav" data-hal="produk"><svg data-icon-svg="nav-produk" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"/></svg><span>Produk</span></button>
+    <button class="nav" data-hal="riwayat"><svg data-icon-svg="nav-riwayat" viewBox="0 0 24 24"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg><span>Riwayat</span></button>
+    <button class="nav" data-hal="laporan"><svg data-icon-svg="nav-laporan" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Laporan</span></button>
+    <button class="nav" data-hal="atur"><svg data-icon-svg="nav-atur" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg><span>Atur</span></button>
+    <div class="pengguna"><span class="avatar" id="avatarKasir" aria-hidden="true">A</span><span id="namaKasir">-</span><button id="btnKeluar" class="tautan" aria-label="Keluar"><svg data-icon-svg="logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
+  </nav>
+
+  <main>
+    <!-- KASIR -->
+    <section class="hal aktif" id="hal-kasir">
+      <div class="pos">
+        <div class="pos-kiri">
+          <header class="bar">
+            <div class="bar-judul"><h2>Pilih menu</h2><span class="redup kecil" id="tglHariIni"></span></div>
+            <label class="cari"><svg data-icon-svg="search" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="cariProduk" type="search" placeholder="Cari menu…" aria-label="Cari produk"></label>
+            <button id="btnScanKasir" class="pos-scan-btn" type="button" aria-label="Scan barcode untuk mencari barang" title="Scan barcode"><svg data-icon-svg="scan" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg></button>
+            <select id="pilihCabangTransaksi" class="pos-pilih-cabang" aria-label="Pilih cabang transaksi" hidden><option value="">Semua cabang</option></select>
+            <button id="btnKeluarMobile" class="tombol kecil bahaya hanya-mobile" type="button" title="Keluar / Ganti Akun">Keluar</button>
+          </header>
+          <div class="chip-baris" id="chipKategori"></div>
+          <div class="grid-produk" id="gridProduk"></div>
+        </div>
+        <aside class="keranjang" id="panelKeranjang">
+          <header class="ker-kepala">
+            <div><h2>Pesanan <span id="kerNomor" class="nomor">#0001</span></h2><span class="redup kecil" id="kerJumlah">0 item</span></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <button class="tautan" type="button" id="btnReturTukar" title="Tukar / Retur Barang (Wajib Password Owner)">⇄ Tukar/Retur</button>
+              <button class="tautan" id="btnKosongkan"><svg data-icon-svg="cart-clear" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Kosongkan</button>
+            </div>
+          </header>
+          <ul class="ker-daftar" id="kerDaftar"></ul>
+          <div class="ker-ringkas">
+            <div class="baris"><span>Subtotal</span><b id="kSubtotal">Rp0</b></div>
+            <div class="baris diskon" id="kDiskonBaris">
+              <span>Diskon</span>
+              <span class="diskon-input">
+                <input id="inDiskon" type="number" min="0" inputmode="numeric" value="0" aria-label="Nilai diskon">
+                <select id="tipeDiskon" aria-label="Tipe diskon"><option value="rp">Rp</option><option value="persen">%</option></select>
+              </span>
+            </div>
+            <div class="baris total"><span>Total</span><b id="kTotal">Rp0</b></div>
+            <button class="tombol utama besar" id="btnBayar" disabled><span>Bayar</span><svg data-icon-svg="pay" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          </div>
+        </aside>
+        <button class="fab-keranjang" id="fabKeranjang"><span class="fab-n"><span id="fabJumlah">0</span> item</span><b id="fabTotal">Rp0</b><span class="fab-lihat">Lihat pesanan</span></button>
+      </div>
+    </section>
+
+    <!-- PRODUK -->
+    <section class="hal" id="hal-produk">
+      <header class="hal-kepala">
+        <h2>Produk &amp; Stok</h2>
+        <div class="aksi">
+          <button class="tombol" id="btnKategori">Kategori</button>
+          <button class="tombol utama" id="btnTambahProduk">+ Produk</button>
+        </div>
+      </header>
+      <div class="katalog-cari-wrap"><input id="cariKelola" type="search" placeholder="Cari nama produk…" class="cari-lebar"><button id="btnScanKatalog" class="katalog-scan-btn" type="button" aria-label="Scan barcode" title="Scan barcode">▥</button></div>
+      <div class="tabel-bungkus katalog-admin-bungkus"><div id="tabelProduk" class="katalog-admin-grid" aria-live="polite"></div></div>
+    </section>
+
+    <!-- RIWAYAT -->
+    <section class="hal" id="hal-riwayat">
+      <header class="hal-kepala">
+        <h2>Riwayat Transaksi</h2>
+        <div class="aksi"><input type="date" id="filterTanggal" aria-label="Filter tanggal"><button class="tombol" id="btnEksporTrx">Ekspor CSV</button></div>
+      </header>
+      <div class="daftar-trx" id="daftarTrx"></div>
+    </section>
+
+    <!-- LAPORAN -->
+    <section class="hal" id="hal-laporan">
+      <header class="hal-kepala">
+        <h2>Laporan</h2>
+        <div class="aksi segmen" id="segLaporan">
+          <button data-mode="hari" class="aktif">Harian</button>
+          <button data-mode="bulan">Bulanan</button>
+        </div>
+      </header>
+      <div class="aksi" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px"><label style="flex:1;min-width:130px"><small class="redup">Dari tanggal</small><input type="date" id="tglLaporanDari" class="cari-lebar" aria-label="Dari tanggal laporan"></label><label style="flex:1;min-width:130px"><small class="redup">Sampai tanggal</small><input type="date" id="tglLaporanSampai" class="cari-lebar" aria-label="Sampai tanggal laporan"></label><label style="flex:1;min-width:150px"><small class="redup">Cabang</small><select id="cabangLaporan" class="cari-lebar" aria-label="Filter cabang laporan"><option value="SEMUA">Semua cabang</option></select></label></div>
+      <div class="kartu-angka" id="kartuAngka"></div>
+      <div class="dua-kolom">
+        <div class="panel laporan-grafik-panel"><h3 id="judulGrafik">Penjualan per jam</h3><div class="laporan-grafik-scroll"><div id="grafik" class="grafik"></div></div></div>
+        <div class="panel" id="panelRincianLaporan">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <h3 style="margin:0">Rincian Penjualan</h3>
+            <button type="button" class="tombol utama" id="btnExportRincianLaporan">Export Excel</button>
+          </div>
+          <label style="display:block;margin:12px 0"><small class="redup">Kelompok laporan</small>
+            <select id="jenisRincianLaporan" class="cari-lebar">
+              <option value="barang">Penjualan per Barang</option>
+              <option value="supplier">Penjualan per Supplier</option>
+            </select>
+          </label>
+          <label id="filterSupplierRincianWrap" style="display:block;margin:0 0 12px">
+            <small class="redup">Filter supplier</small>
+            <select id="filterSupplierRincian" class="cari-lebar"><option value="">Semua supplier</option></select>
+          </label>
+          <div id="rincianLaporan"><p class="redup kecil">Pilih periode dan cabang untuk melihat rincian penjualan.</p></div>
+        </div>
+      </div>
+      <div class="panel"><h3>Metode bayar</h3><div id="metodeRingkas" class="metode-ringkas"></div></div>
+    </section>
+
+    <!-- PENGATURAN -->
+    <section class="hal" id="hal-atur">
+      <header class="hal-kepala"><h2>Pengaturan</h2></header>
+      <div class="panel" id="panelAkunMobile" style="margin-bottom:16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="avatar" id="avPenggunaMobile" aria-hidden="true">A</span>
+            <div>
+              <div style="font-weight:700" id="nmPenggunaMobile">-</div>
+              <div class="redup kecil" id="prPenggunaMobile">-</div>
+            </div>
+          </div>
+          <div class="aksi wrap">
+            <button class="tombol" type="button" id="btnSinkronMobile">Sinkronisasi Data</button>
+            <button class="tombol bahaya" type="button" id="btnKeluarAtur">Keluar / Logout</button>
+          </div>
+        </div>
+      </div>
+      <div class="dua-kolom">
+        <form class="panel form" id="formToko">
+          <h3>Profil toko (untuk struk)</h3>
+          <label>Nama toko<input name="nama" required></label>
+          <label>Alamat<input name="alamat"></label>
+          <label>Telepon<input name="telp"></label>
+          <label>Catatan kaki struk<input name="footer"></label>
+          <label>Nama bank &amp; no. rekening (transfer)<input name="rekening"></label>
+          <button class="tombol utama">Simpan</button>
+        </form>
+        <div class="panel" hidden>
+          <h3>Kasir &amp; PIN (dikelola melalui database GAS)</h3>
+          <ul class="daftar-kasir" id="daftarKasirAtur"></ul>
+          <form class="form sebaris" id="formKasir">
+            <input name="nama" placeholder="Nama" required>
+            <input name="pin" placeholder="PIN 4 angka" pattern="\d{4}" inputmode="numeric" maxlength="4" required>
+            <select name="peran"><option value="kasir">Kasir</option><option value="admin">Admin</option></select>
+            <button class="tombol">Tambah</button>
+          </form>
+          <p class="redup kecil">Kasir biasa tidak bisa mengubah produk, pengaturan, dan menghapus transaksi.</p>
+        </div>
+      </div>
+            <div class="panel" id="panelUserOwner" hidden>
+<h3>Pengelolaan Pengguna (Owner)</h3><p class="redup kecil">Kelola akun Admin dan Kasir yang terhubung ke database GAS.</p><div id="statusUserOwner" class="redup kecil" aria-live="polite"></div><div id="daftarUserOwner"></div>
+<form id="formUserOwner" class="form" style="margin-top:16px"><h4 id="judulFormUserOwner">Tambah pengguna</h4><input name="id_user" type="hidden"><label>Nama<input name="nama" required></label><label>Username<input name="username" required pattern="[a-zA-Z0-9._-]{3,32}" maxlength="32"></label><label>Password (minimal 6 karakter; kosongkan saat edit jika tidak diubah)<input name="password" type="password" minlength="6"></label><label>Role<select name="peran"><option value="KASIR">Kasir</option><option value="ADMIN">Admin</option></select></label><label>Cabang yang diizinkan untuk Admin (pilih beberapa; Kasir hanya satu)<select name="id_cabang_multi" id="pilihCabangUserOwner" multiple size="5" required></select></label><label>Status<select name="status"><option value="AKTIF">Aktif</option><option value="NONAKTIF">Nonaktif</option></select></label><div class="aksi wrap"><button class="tombol utama" type="submit">Simpan pengguna</button><button class="tombol" type="button" id="btnBatalUserOwner">Batal</button><button class="tombol" type="button" id="btnRefreshUserOwner">Muat ulang</button></div></form></div>
+<div class="panel">
+        <h3>1. Backup &amp; Restore</h3>
+        <p class="redup kecil">Kelola sinkronisasi manual dengan server serta cadangan data lokal perangkat.</p>
+        <div class="aksi wrap">
+          <button class="tombol utama" type="button" id="btnSyncManual">Sinkronisasi Manual</button>
+          <button class="tombol" type="button" id="btnBackup">Backup JSON</button>
+          <label class="tombol" style="cursor:pointer">Pulihkan JSON<input type="file" id="fileBackup" accept="application/json,.json" hidden></label>
+        </div>
+
+      </div>
+
+      <div class="panel">
+        <h3>2. Update Data (Excel)</h3>
+        <p class="redup kecil">
+          <b>Import Barang Baru:</b> kolom wajib <code>id_barang, kode_barang, barcode, nama_barang, kategori, satuan, harga_beli, harga_jual, foto, status, id_supplier, nama_supplier</code>.<br>
+          <b>Import Perubahan Barang:</b> cukup isi <code>id_barang</code> + kolom yang berubah saja (misal <code>harga_beli</code>, <code>harga_jual</code>, <code>foto</code>, <code>id_supplier</code>, <code>nama_supplier</code>).<br>
+          <b>Import Stock Cabang:</b> kolom wajib <code>id_cabang, id_barang, stok</code> (stok akhir absolut &ge; 0) dan opsional <code>lokasi_rak</code>.
+        </p>
+        <div class="aksi wrap">
+          <button class="tombol" type="button" id="btnExportBarangExcel">Export Barang ke Excel</button>
+          <label class="tombol" for="fileImportBarangBaru" style="cursor:pointer">Import Barang (Excel)</label>
+          <input id="fileImportBarangBaru" type="file" accept=".xlsx,.xls,.csv" hidden>
+          <label class="tombol" for="fileImportPerubahanBarang" style="cursor:pointer">Import Perubahan Barang (Excel)</label>
+          <input id="fileImportPerubahanBarang" type="file" accept=".xlsx,.xls,.csv" hidden>
+          <label class="tombol" for="fileImportStokCabang" style="cursor:pointer">Import Stock Cabang (Excel)</label>
+          <input id="fileImportStokCabang" type="file" accept=".xlsx,.xls,.csv" hidden>
+        </div>
+        <div id="statusUpdateExcel" class="redup kecil" style="margin-top:10px"></div>
+      </div>
+
+      <div class="panel" id="panelAuditOwner" hidden>
+        <h3>Audit &amp; Integritas Database (Owner)</h3>
+        <p class="redup kecil">Gunakan fitur ini untuk mengunci saldo awal audit stok, memverifikasi kecocokan mutasi dengan stok aktif, serta memulihkan jurnal tertunda.</p>
+       <div class="aksi wrap">
+          <button class="tombol" type="button" id="btnAuditIntegritas">Cek Integritas Stok</button>
+          <button class="tombol" type="button" id="btnRecoverPending">Pulihkan Jurnal Tertunda</button>
+          <button class="tombol" type="button" id="btnBackupServer">Backup Snapshot Server</button>
+          <button class="tombol bahaya" type="button" id="btnSetBaseline">Set Baseline Stok</button>
+        </div>
+        <div id="hasilAuditOwner" class="redup kecil" style="margin-top:12px"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bawah" id="navBawah"></nav>
+</div>
+
+<!-- Dialog -->
+<dialog id="dlg"><form method="dialog" id="dlgIsi"></form></dialog>
+
+<!-- Struk cetak -->
+<div id="struk" class="struk" aria-hidden="true"></div>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="storage.js"></script>
+  <script src="api.js?v=fast-online-login-1"></script>
+  <script src="tema.js"></script>
+  <script src="app.js?v=fast-online-login-1"></script>
+</body>
+</html>
