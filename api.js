@@ -268,8 +268,8 @@
       if (action === 'listTransaksi') {
         var q = new URLSearchParams();
         if (params.id_cabang) q.set('id_cabang', String(params.id_cabang).trim());
-        if (params.dari) q.set('dari', String(params.dari).trim());
-        if (params.sampai) q.set('sampai', String(params.sampai).trim());
+        if (params.tanggal_dari || params.dari) q.set('dari', String(params.tanggal_dari || params.dari).trim());
+        if (params.tanggal_sampai || params.sampai) q.set('sampai', String(params.tanggal_sampai || params.sampai).trim());
         if (params.limit) q.set('limit', String(params.limit));
         var qs = q.toString() ? ('?' + q.toString()) : '';
         return callCloudflare('/transaksi' + qs, { method: 'GET' }, 15000).catch(function (err) {
