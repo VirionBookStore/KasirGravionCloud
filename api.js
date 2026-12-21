@@ -1,15 +1,17 @@
-/* Kasir POS Gravion — koneksi aman via doPost ke Google Apps Script (v1.2.4(8)). */
+/* Kasir POS Gravion — Koneksi Hybrid: Cloudflare D1 + Google Apps Script (v1.3.0-CF). */
 (function () {
   'use strict';
 
   var API_URL = 'https://script.google.com/macros/s/AKfycbxHwXFejswZ4OxxWM1ulxg5dNcZ3WUTPe_e4ssxP2XfIOOhrSwLpUMV2WVBaUKnKqhy/exec';
+  var CF_API_URL = 'https://kasir-gravion-api.angkasuci.workers.dev';
+  var USE_CLOUDFLARE_READ = true; // Set false jika ingin kembali sementara ke GAS untuk listCabang/listBarang
+
   var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V2';
   var STICKY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-  var ALLOW_JSONP_FALLBACK = true; // Set false setelah POST teruji lolos di GitHub Pages & APK
+  var ALLOW_JSONP_FALLBACK = true;
   var MAX_JSONP_URL_LENGTH = 7500;
   var sequence = 0;
 
-  // Selaras 100% dengan seluruh action di route_() Code.gs yang memakai requireClientId_()
   var MUTATION_ACTIONS = new Set([
     'simpanTransaksi',
     'batalkanTransaksi',
@@ -122,8 +124,6 @@
            s.indexOf('hak akses cabang admin berubah') >= 0;
   }
 
-  // Hanya hapus client_id jika server secara eksplisit menolak validasi sebelum perubahan data terjadi.
-  // Jika error bersifat internal/timeout/ambigu, client_id WAJIB dipertahankan agar retry idempoten.
   function isSafePreMutationRejection(msg) {
     var s = String(msg || '').toLowerCase();
     return isSessionError(s) ||
@@ -141,6 +141,33 @@
            s.indexOf('keranjang transaksi kosong') >= 0 ||
            s.indexOf('username atau password') >= 0 ||
            s.indexOf('akun terkunci') >= 0;
+  }
+
+  function callCloudflare(path, fetchOpts, timeoutMs) {
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) { try { controller.abort(); } catch (e) {} }
+    }, timeoutMs || 15000);
+
+    var opts = Object.assign({ credentials: 'omit' }, fetchOpts || {});
+    if (controller) opts.signal = controller.signal;
+
+    return fetch(CF_API_URL + path, opts)
+      .then(function (res) {
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('CF_HTTP_' + res.status);
+        return res.json();
+      })
+      .then(function (json) {
+        if (!json || json.ok === false) {
+          throw new Error((json && json.error) || 'Respons Cloudflare D1 tidak valid');
+        }
+        return json;
+      })
+      .catch(function (err) {
+        clearTimeout(timer);
+        throw err;
+      });
   }
 
   function jsonpFallback(action, params, stickyInfo, timeoutMs) {
@@ -216,6 +243,34 @@
     var timeoutMs = Math.max(1000, Number(options.timeoutMs) || 45000);
     var allowJsonpFallback = options.allowJsonpFallback !== false;
     params = Object.assign({}, params || {});
+
+    // ---- JALUR CEPAT CLOUDFLARE D1 (Tahap 1: Read Cabang, Barang, Ping) ----
+    if (USE_CLOUDFLARE_READ && CF_API_URL) {
+      if (action === 'ping') {
+        return callCloudflare('/health', { method: 'GET' }, 5000).catch(function () {
+          // Fallback ke GAS jika Cloudflare sedang tidak terjangkau
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+      if (action === 'listCabang' || action === 'listCabangStok') {
+        return callCloudflare('/cabang', { method: 'GET' }, 10000).catch(function (err) {
+          console.warn('[KPGApi] D1 /cabang gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+      if (action === 'listBarang') {
+        var idCab = encodeURIComponent(String(params.id_cabang || '').trim());
+        return callCloudflare('/barang?id_cabang=' + idCab, { method: 'GET' }, 15000).catch(function (err) {
+          console.warn('[KPGApi] D1 /barang gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+    }
+
+    return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+  }
+
+  function callGasDirect(action, params, options, timeoutMs, allowJsonpFallback) {
     var isMutation = MUTATION_ACTIONS.has(action);
     var stickyInfo = { clientId: null, fingerprint: null };
 
@@ -286,7 +341,6 @@
         if (timedOut || (err && err.name === 'AbortError')) {
           throw new Error('GAS tidak merespons dalam ' + Math.ceil(timeoutMs / 1000) + ' detik. Tekan Coba Lagi untuk melanjutkan dengan ID aman.');
         }
-        // Jika fetch POST gagal karena CORS / blokir WebView APK / network, gunakan fallback JSONP selama transisi
         if (ALLOW_JSONP_FALLBACK && allowJsonpFallback) {
           console.warn('[KPGApi] POST gagal (' + (err && err.message) + '), beralih ke fallback JSONP untuk:', action);
           return jsonpFallback(action, params, stickyInfo, timeoutMs);
@@ -366,6 +420,7 @@
 
   window.KPGApi = {
     url: API_URL,
+    cfUrl: CF_API_URL,
     call: callApi,
     makeClientId: buatClientId,
     onSessionExpired: onSessionExpired,
