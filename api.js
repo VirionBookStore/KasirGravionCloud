@@ -1,10 +1,10 @@
-/* Kasir POS Gravion — Koneksi Hybrid: Cloudflare D1 + Google Apps Script (v1.3.0-CF). */
+/* Kasir POS Gravion — Koneksi Hybrid: Cloudflare D1 + Google Apps Script (v1.3.1-CF). */
 (function () {
   'use strict';
 
   var API_URL = 'https://script.google.com/macros/s/AKfycbxHwXFejswZ4OxxWM1ulxg5dNcZ3WUTPe_e4ssxP2XfIOOhrSwLpUMV2WVBaUKnKqhy/exec';
   var CF_API_URL = 'https://kasir-gravion-api.angkasuci.workers.dev';
-  var USE_CLOUDFLARE_READ = true; // Set false jika ingin kembali sementara ke GAS untuk listCabang/listBarang
+  var USE_CLOUDFLARE_READ = true; // Set false jika ingin kembali sementara ke GAS
 
   var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V2';
   var STICKY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -244,11 +244,10 @@
     var allowJsonpFallback = options.allowJsonpFallback !== false;
     params = Object.assign({}, params || {});
 
-    // ---- JALUR CEPAT CLOUDFLARE D1 (Tahap 1: Read Cabang, Barang, Ping) ----
+    // ---- JALUR CEPAT CLOUDFLARE D1 ----
     if (USE_CLOUDFLARE_READ && CF_API_URL) {
       if (action === 'ping') {
         return callCloudflare('/health', { method: 'GET' }, 5000).catch(function () {
-          // Fallback ke GAS jika Cloudflare sedang tidak terjangkau
           return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
         });
       }
@@ -392,7 +391,19 @@
           })
         };
 
-        if (action === 'batalkanTransaksi') {
+        return callCloudflare('/transaksi', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfPayload)
+        }, 15000).then(function (res) {
+          clearStickyClientId(stickyTrx.fingerprint);
+          return res;
+        }).catch(function (err) {
+          console.warn('[KPGApi] D1 POST /transaksi gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+      if (action === 'batalkanTransaksi') {
         return callCloudflare('/transaksi/batal', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -416,19 +427,6 @@
           })
         }, 15000).catch(function (err) {
           console.warn('[KPGApi] D1 POST /transaksi/edit gagal, fallback ke GAS:', err.message);
-          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
-        });
-      }
-
-        return callCloudflare('/transaksi', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cfPayload)
-        }, 15000).then(function (res) {
-          clearStickyClientId(stickyTrx.fingerprint);
-          return res;
-        }).catch(function (err) {
-          console.warn('[KPGApi] D1 POST /transaksi gagal, fallback ke GAS:', err.message);
           return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
         });
       }
