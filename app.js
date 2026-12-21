@@ -766,12 +766,17 @@
     sumberProdukPOS = D.produk;
     indeksProdukPOS = [];
     jumlahKategoriPOS = {};
+    var totalBerstok = 0;
     D.produk.forEach(function (p) {
       var teks = [p.nama, p.id, p.kode_barang, p.barcode, p.id_cabang, p.nama_cabang, p.lokasi_rak].join(' ').toLowerCase();
       indeksProdukPOS.push({ produk: p, teks: teks });
-      var kategori = p.kategori || '';
-      jumlahKategoriPOS[kategori] = (jumlahKategoriPOS[kategori] || 0) + 1;
+      if (Number(p.stok || 0) > 0) {
+        totalBerstok++;
+        var kategori = p.kategori || '';
+        jumlahKategoriPOS[kategori] = (jumlahKategoriPOS[kategori] || 0) + 1;
+      }
     });
+    jumlahKategoriPOS['__SEMUA__'] = totalBerstok;
   }
   function stokTerpakai(pid) { return keranjang.filter(function (i) { return i.pid === pid && !i.is_retur && i.qty > 0; }).reduce(function (s, i) { return s + i.qty; }, 0); }
 
@@ -783,8 +788,9 @@
       return;
     }
     siapkanIndeksProdukPOS();
-    var kats = ['Semua'].concat(D.kategori);
-    $('#chipKategori').innerHTML = kats.map(function (k) { var n = k === 'Semua' ? D.produk.length : (jumlahKategoriPOS[k] || 0);
+    var kats = ['Semua'].concat(D.kategori.filter(function (k) { return (jumlahKategoriPOS[k] || 0) > 0; }));
+    if (katAktif !== 'Semua' && !(jumlahKategoriPOS[katAktif] > 0)) katAktif = 'Semua';
+    $('#chipKategori').innerHTML = kats.map(function (k) { var n = k === 'Semua' ? (jumlahKategoriPOS['__SEMUA__'] || 0) : (jumlahKategoriPOS[k] || 0);
       return '<button class="chip' + (k === katAktif ? ' aktif' : '') + '" data-k="' + esc(k) + '" aria-pressed="' + (k === katAktif) + '">' + esc(k) + '<span class="chip-n">' + n + '</span></button>'; }).join('');
     var q = $('#cariProduk').value.trim().toLowerCase();
     var kataCari = q.split(/\s+/).filter(Boolean);
@@ -2681,7 +2687,7 @@ sel.value = cabangTransaksiAktif || '';
       };
     });
 
-    var opsiTambah = D.produk.map(function (p) {
+    var opsiTambah = '<option value="">-- Pilih barang pengganti --</option>' + D.produk.map(function (p) {
       var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
       return '<option value="' + esc(p.id) + '">' + esc(p.nama) + ' (' + rp(hrg) + ' · Stok: ' + (p.stok || 0) + ')</option>';
     }).join('');
