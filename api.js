@@ -265,6 +265,73 @@
           return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
         });
       }
+      if (action === 'listTransaksi') {
+        var q = new URLSearchParams();
+        if (params.id_cabang) q.set('id_cabang', String(params.id_cabang).trim());
+        if (params.dari) q.set('dari', String(params.dari).trim());
+        if (params.sampai) q.set('sampai', String(params.sampai).trim());
+        if (params.limit) q.set('limit', String(params.limit));
+        var qs = q.toString() ? ('?' + q.toString()) : '';
+        return callCloudflare('/transaksi' + qs, { method: 'GET' }, 15000).catch(function (err) {
+          console.warn('[KPGApi] D1 GET /transaksi gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+      if (action === 'simpanTransaksi') {
+        var stickyTrx = resolveStickyClientId(action, params);
+        params.client_id = stickyTrx.clientId;
+
+        var nowIso = new Date().toISOString();
+        var idTrx = String(params.id_transaksi || ('TRX-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase()));
+        var srcItems = Array.isArray(params.items) ? params.items : (Array.isArray(params.details) ? params.details : []);
+
+        var cfPayload = {
+          header: {
+            id_transaksi: idTrx,
+            no_nota: String(params.no_nota || idTrx),
+            waktu: String(params.waktu || nowIso),
+            id_cabang: String(params.id_cabang || '').trim(),
+            id_user: String(params.id_user || '').trim(),
+            nama_kasir: String(params.nama_kasir || '').trim(),
+            subtotal: Math.round(Number(params.subtotal || 0)),
+            diskon: Math.round(Number(params.diskon || 0)),
+            total: Math.round(Number(params.total || 0)),
+            metode_bayar: String(params.metode_bayar || 'TUNAI').trim(),
+            bayar: Math.round(Number(params.bayar || 0)),
+            kembali: Math.round(Number(params.kembali || 0)),
+            status: String(params.status || 'SELESAI').trim(),
+            client_id: stickyTrx.clientId,
+            catatan: String(params.catatan || '').trim()
+          },
+          details: srcItems.map(function (it, idx) {
+            var qty = Math.round(Number(it.qty || 0));
+            var harga = Math.round(Number(it.harga || 0));
+            var diskonItem = Math.round(Number(it.diskon_item || it.diskon || 0));
+            return {
+              id_detail: String(it.id_detail || (idTrx + '-' + (idx + 1))),
+              id_barang: String(it.id_barang || it.id || '').trim(),
+              nama_barang: String(it.nama_barang || it.nama || '').trim(),
+              varian: String(it.varian || 'Reguler').trim(),
+              qty: qty,
+              harga: harga,
+              diskon_item: diskonItem,
+              subtotal: Math.round(Number(it.subtotal || (qty * harga - diskonItem)))
+            };
+          })
+        };
+
+        return callCloudflare('/transaksi', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfPayload)
+        }, 15000).then(function (res) {
+          clearStickyClientId(stickyTrx.fingerprint);
+          return res;
+        }).catch(function (err) {
+          console.warn('[KPGApi] D1 POST /transaksi gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
     }
 
     return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
