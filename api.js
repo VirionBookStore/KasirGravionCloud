@@ -392,6 +392,34 @@
           })
         };
 
+        if (action === 'batalkanTransaksi') {
+        return callCloudflare('/transaksi/batal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id_transaksi: params.id_transaksi,
+            alasan: params.alasan || 'Batal oleh admin/owner'
+          })
+        }, 15000).catch(function (err) {
+          console.warn('[KPGApi] D1 POST /transaksi/batal gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+      if (action === 'editTransaksi') {
+        return callCloudflare('/transaksi/edit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id_transaksi: params.id_transaksi,
+            catatan: params.catatan || 'Edit transaksi',
+            items: Array.isArray(params.items) ? params.items : []
+          })
+        }, 15000).catch(function (err) {
+          console.warn('[KPGApi] D1 POST /transaksi/edit gagal, fallback ke GAS:', err.message);
+          return callGasDirect(action, params, options, timeoutMs, allowJsonpFallback);
+        });
+      }
+
         return callCloudflare('/transaksi', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
