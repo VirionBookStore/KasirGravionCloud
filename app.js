@@ -3816,6 +3816,7 @@ sel.value = cabangTransaksiAktif || '';
         });
       });
     };
+  }
 
   // ---------- Mulai ----------
   function jalankanAplikasi(state) {
