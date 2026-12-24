@@ -2,7 +2,7 @@
 - Cache hanya aset same-origin. Request GAS/JSONP tidak pernah disimpan,
 - karena URL callback berubah pada setiap permintaan.
  */
-var CACHE = 'kasir-Gravion-v80';
+var CACHE = 'kasir-Gravion-v81';
 var BERKAS = [
   './',
   './index.html',
