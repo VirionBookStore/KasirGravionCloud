@@ -986,21 +986,64 @@
       if (g.totalQty < g.minQty) return; // Total qty grup belum mencapai syarat minimum
 
       if (g.tipe === '1') {
-        // Tipe 1: Disc %
+        // Tipe 1: Disc % berlaku kelipatan paket (min_qty)
+        var paket1 = Math.floor(g.totalQty / g.minQty);
+        var jmlPcsPaket1 = paket1 * g.minQty;
         var persen = Math.min(100, Math.max(0, g.nilai));
+
+        var unitList1 = [];
         g.entries.forEach(function (e) {
+          for (var i = 0; i < e.qty; i++) {
+            unitList1.push({ entry: e, harga: e.harga });
+          }
+        });
+
+        var unitMasuk1 = unitList1.slice(0, jmlPcsPaket1);
+        var potMap1 = new Map();
+        unitMasuk1.forEach(function (u) {
+          var potUnit = Math.round(u.harga * persen / 100);
+          potMap1.set(u.entry, (potMap1.get(u.entry) || 0) + potUnit);
+        });
+
+        potMap1.forEach(function (pot, e) {
           var bruto = e.qty * e.harga;
-          e.item.diskon_item = Math.round(bruto * persen / 100);
-          e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + persen + '%)';
+          e.item.diskon_item = Math.min(bruto, pot);
+          e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + persen + '%, ' + paket1 + ' paket)';
         });
       } else if (g.tipe === '2') {
-        // Tipe 2: Disc Nominal per pcs
-        var nom = Math.max(0, g.nilai);
+        // Tipe 2: Disc Nominal per paket (min_qty), berlaku kelipatan
+        var paket2 = Math.floor(g.totalQty / g.minQty);
+        var jmlPcsPaket2 = paket2 * g.minQty;
+        var nomPaket = Math.max(0, g.nilai);
+        var totalDiskon2 = paket2 * nomPaket;
+
+        var unitList2 = [];
         g.entries.forEach(function (e) {
-          var bruto = e.qty * e.harga;
-          e.item.diskon_item = Math.min(bruto, Math.round(nom * e.qty));
-          e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + rp(nom) + '/pcs)';
+          for (var i = 0; i < e.qty; i++) {
+            unitList2.push({ entry: e, harga: e.harga });
+          }
         });
+
+        var unitMasuk2 = unitList2.slice(0, jmlPcsPaket2);
+        var brutoPaket2 = unitMasuk2.reduce(function (s, u) { return s + u.harga; }, 0);
+
+        if (totalDiskon2 > 0 && brutoPaket2 > 0) {
+          var sisaDiskon2 = Math.min(brutoPaket2, Math.round(totalDiskon2));
+          var countMap2 = new Map();
+          unitMasuk2.forEach(function (u) {
+            countMap2.set(u.entry, (countMap2.get(u.entry) || 0) + u.harga);
+          });
+          var entriesAktif2 = Array.from(countMap2.keys());
+          entriesAktif2.forEach(function (e, idx) {
+            var porsiBruto = countMap2.get(e);
+            var pot = (idx === entriesAktif2.length - 1)
+              ? sisaDiskon2
+              : Math.min(sisaDiskon2, Math.round(totalDiskon2 * (porsiBruto / brutoPaket2)));
+            sisaDiskon2 -= pot;
+            e.item.diskon_item = Math.min(e.qty * e.harga, pot);
+            e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + rp(nomPaket) + '/paket, ' + paket2 + ' paket)';
+          });
+        }
       } else if (g.tipe === '3') {
         // Tipe 3: Bundling Kelipatan (mix & match beda barang)
         var paket = Math.floor(g.totalQty / g.minQty);
