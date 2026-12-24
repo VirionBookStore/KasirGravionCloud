@@ -3680,43 +3680,68 @@ sel.value = cabangTransaksiAktif || '';
       }, Promise.resolve()).then(function () { return hasilGabung; });
     }
 
-    // --- 2. Update Data (Excel) ---
+    // --- 2. Update Data (Excel) langsung ke Cloudflare D1 ---
     var boxExcel = $('#statusUpdateExcel');
+
+    // Ganti URL ini dengan URL Worker Cloudflare Anda (tanpa garis miring di akhir)
+    var WORKER_D1_URL = (window.KPG_WORKER_URL || (window.KPGApi && KPGApi.workerUrl) || 'https://kasir-gravion-api.angkasuci.workers.dev').replace(/\/+$/, '');
+
+    function kirimImportKeD1(rows, chunkSize, onProgress) {
+      var chunks = [];
+      for (var i = 0; i < rows.length; i += chunkSize) {
+        chunks.push(rows.slice(i, i + chunkSize));
+      }
+      var totalProcessed = 0;
+      return chunks.reduce(function (chain, chunk, idx) {
+        return chain.then(function () {
+          if (onProgress) onProgress(idx + 1, chunks.length);
+          return fetch(WORKER_D1_URL + '/barang/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: chunk })
+          }).then(function (r) { return r.json(); }).then(function (res) {
+            if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal import ke D1');
+            totalProcessed += Number(res.processed) || 0;
+          });
+        });
+      }, Promise.resolve()).then(function () { return totalProcessed; });
+    }
 
     var btnExportExcel = $('#btnExportBarangExcel');
     if (btnExportExcel) btnExportExcel.onclick = function () {
       if (typeof XLSX === 'undefined') return toast('Library Excel belum termuat.');
       btnExportExcel.disabled = true;
-      if (boxExcel) boxExcel.textContent = 'Mengambil data barang dari server...';
-      KPGApi.call('exportBarangExcel', { token: tokenAktif() }).then(function (res) {
-        var rows = res.rows || [];
-        if (!rows.length) {
-          if (boxExcel) boxExcel.textContent = 'Tidak ada data barang di server.';
-          return;
-        }
-        var ws = XLSX.utils.json_to_sheet(rows);
-        var wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'barang');
-        XLSX.writeFile(wb, 'master-barang-' + new Date().toISOString().slice(0, 10) + '.xlsx');
-        if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Berhasil export ' + rows.length + ' barang ke Excel.</b>';
-      }).catch(function (err) {
-        if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal export:</b> ' + esc(err.message);
-      }).finally(function () { btnExportExcel.disabled = false; });
+      if (boxExcel) boxExcel.textContent = 'Mengambil data barang dari Cloudflare D1...';
+      fetch(WORKER_D1_URL + '/barang')
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          var rows = Array.isArray(res && res.data) ? res.data : [];
+          if (!rows.length) {
+            if (boxExcel) boxExcel.textContent = 'Tidak ada data barang di Cloudflare D1.';
+            return;
+          }
+          var ws = XLSX.utils.json_to_sheet(rows);
+          var wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'barang');
+          XLSX.writeFile(wb, 'master-barang-d1-' + new Date().toISOString().slice(0, 10) + '.xlsx');
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Berhasil export ' + rows.length + ' barang dari Cloudflare D1 ke Excel.</b>';
+        })
+        .catch(function (err) {
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal export:</b> ' + esc(err.message);
+        })
+        .finally(function () { btnExportExcel.disabled = false; });
     };
 
     var fileImportBaru = $('#fileImportBarangBaru');
     if (fileImportBaru) fileImportBaru.onchange = function () {
       bacaExcelRows(this, function (rows) {
         if (!rows.length) return toast('File Excel kosong.');
-        if (!confirm('Import ' + rows.length + ' baris barang baru ke Google Sheets?')) return;
-        var prefixBaru = 'IMP-BRG-' + Date.now();
-        kirimBatchBertahap('importBarangBaru', rows, 12, function (idx) { return { client_id: prefixBaru + '-P' + (idx + 1) }; }, function (part, total) {
-          if (boxExcel) boxExcel.textContent = 'Mengunggah barang baru (paket ' + part + ' dari ' + total + ')...';
-        }).then(function (listRes) {
-        var ins = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
-        var skip = listRes.reduce(function (s, r) { return s + (Number(r.gagal) || 0); }, 0);
-        katalogLastFetchAt = 0;
-        if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Import Barang Baru Selesai:</b> ' + ins + ' berhasil, ' + skip + ' gagal/dilewati.';
+        if (!confirm('Import ' + rows.length + ' baris barang baru ke Cloudflare D1?')) return;
+        kirimImportKeD1(rows, 100, function (part, total) {
+          if (boxExcel) boxExcel.textContent = 'Mengunggah barang baru ke D1 (paket ' + part + ' dari ' + total + ')...';
+        }).then(function (jml) {
+          katalogLastFetchAt = 0;
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Import Barang ke D1 Selesai:</b> ' + jml + ' baris berhasil diproses.';
         }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal import barang:</b> ' + esc(err.message);
         });
@@ -3728,16 +3753,12 @@ sel.value = cabangTransaksiAktif || '';
       bacaExcelRows(this, function (rows) {
         if (!rows.length) return toast('File Excel kosong.');
         if (!Object.prototype.hasOwnProperty.call(rows[0], 'id_barang')) return toast('Header wajib memiliki kolom id_barang.');
-        if (!confirm('Import ' + rows.length + ' baris perubahan barang ke Google Sheets?')) return;
-        var prefixUbah = 'IMP-UBH-' + Date.now();
-        kirimBatchBertahap('importPerubahanBarang', rows, 12, function (idx) { return { client_id: prefixUbah + '-P' + (idx + 1) }; }, function (part, total) {
-          if (boxExcel) boxExcel.textContent = 'Memperbarui data barang (paket ' + part + ' dari ' + total + ')...';
-        }).then(function (listRes) {
-          var upd = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
-        var nf = listRes.reduce(function (a, r) { return a.concat(r.errors || []); }, []);
-        var infoNotFound = nf.length ? ' (Catatan: ' + nf.slice(0, 5).join(', ') + (nf.length > 5 ? ', ...' : '') + ')' : '';
+        if (!confirm('Import ' + rows.length + ' baris perubahan barang ke Cloudflare D1?')) return;
+        kirimImportKeD1(rows, 100, function (part, total) {
+          if (boxExcel) boxExcel.textContent = 'Memperbarui data barang di D1 (paket ' + part + ' dari ' + total + ')...';
+        }).then(function (jml) {
           katalogLastFetchAt = 0;
-          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Barang Selesai:</b> ' + upd + ' barang diperbarui' + esc(infoNotFound) + '.';
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Barang di D1 Selesai:</b> ' + jml + ' barang diperbarui.';
         }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal update barang:</b> ' + esc(err.message);
         });
@@ -3751,21 +3772,13 @@ sel.value = cabangTransaksiAktif || '';
         if (!Object.prototype.hasOwnProperty.call(rows[0], 'id_cabang') || !Object.prototype.hasOwnProperty.call(rows[0], 'id_barang') || !Object.prototype.hasOwnProperty.call(rows[0], 'stok')) {
           return toast('Header Excel wajib memiliki kolom id_cabang, id_barang, dan stok (stok akhir absolut).');
         }
-        if (!confirm('Terapkan stok akhir absolut pada ' + rows.length + ' baris stok cabang?')) return;
-        var batchPrefix = 'IMP-' + Date.now();
-        kirimBatchBertahap('importStokCabang', rows, 20, function (idx) {
-          var cid = batchPrefix + '-P' + (idx + 1);
-          return { batch_id: cid, client_id: cid };
-        }, function (part, total) {
-          if (boxExcel) boxExcel.textContent = 'Memproses stok cabang (paket ' + part + ' dari ' + total + ')...';
-        }).then(function (listRes) {
-          var proc = listRes.reduce(function (s, r) { return s + (Number(r.berhasil) || 0); }, 0);
-          var gagal = listRes.reduce(function (s, r) { return s + (Number(r.gagal) || 0); }, 0);
-          var errs = listRes.reduce(function (a, r) { return a.concat(r.errors || []); }, []);
-          var infoErr = errs.length ? ' (Catatan: ' + errs.slice(0, 5).join(', ') + (errs.length > 5 ? ', ...' : '') + ')' : '';
+        if (!confirm('Terapkan stok akhir absolut pada ' + rows.length + ' baris stok cabang di Cloudflare D1?')) return;
+        kirimImportKeD1(rows, 100, function (part, total) {
+          if (boxExcel) boxExcel.textContent = 'Memproses stok cabang di D1 (paket ' + part + ' dari ' + total + ')...';
+        }).then(function (jml) {
           produkKasirCache = null;
           katalogLastFetchAt = 0;
-          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Stock Cabang Selesai:</b> ' + proc + ' berhasil, ' + gagal + ' gagal' + esc(infoErr) + '.';
+          if (boxExcel) boxExcel.innerHTML = '<b style="color:var(--utama)">✓ Update Stock Cabang di D1 Selesai:</b> ' + jml + ' baris berhasil diproses.';
         }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal update stok cabang:</b> ' + esc(err.message);
         });
