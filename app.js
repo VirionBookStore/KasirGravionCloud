@@ -2742,10 +2742,13 @@ sel.value = cabangTransaksiAktif || '';
       '<h3>Edit Transaksi ' + esc(trx.id) + '</h3>' +
       '<p class="redup kecil">Cabang: ' + esc(trx.nama_cabang || trx.id_cabang || '-') + ' · Hapus/kurangi barang lama lalu tambahkan barang pengganti.</p>' +
       '<div id="editTrxDaftar" style="max-height:240px;overflow:auto;border:1px solid var(--garis);border-radius:10px;padding:8px;margin-bottom:10px"></div>' +
-      '<div class="form sebaris" style="grid-template-columns:1fr 70px auto;gap:8px;margin-bottom:10px">' +
-        '<select id="editTrxPilihTambah">' + opsiTambah + '</select>' +
-        '<input id="editTrxQtyTambah" type="number" min="1" value="1">' +
-        '<button type="button" class="tombol" id="btnEditTrxTambah">+ Tambah</button>' +
+      '<div class="form" style="margin-bottom:10px">' +
+        '<input id="editTrxCariTambah" type="search" placeholder="Ketik nama, kode, atau barcode barang..." autocomplete="off" style="margin-bottom:6px">' +
+        '<div style="display:grid;grid-template-columns:1fr 70px auto;gap:8px">' +
+          '<select id="editTrxPilihTambah">' + opsiTambah + '</select>' +
+          '<input id="editTrxQtyTambah" type="number" min="1" value="1">' +
+          '<button type="button" class="tombol" id="btnEditTrxTambah">+ Tambah</button>' +
+        '</div>' +
       '</div>' +
       '<div class="form">' +
         '<label>Alasan / catatan penggantian barang<input id="editTrxCatatan" placeholder="Contoh: Tukar ukuran/judul buku" required></label>' +
@@ -2759,6 +2762,24 @@ sel.value = cabangTransaksiAktif || '';
       '</div>',
       function (f) {
         $('#btnBatalEditTrx', f).onclick = tutupDialog;
+        var inpCariEdit = $('#editTrxCariTambah', f);
+        var selPilihEdit = $('#editTrxPilihTambah', f);
+        if (inpCariEdit && selPilihEdit) {
+          inpCariEdit.oninput = function () {
+            var q = inpCariEdit.value.trim().toLowerCase();
+            var kata = q.split(/\s+/).filter(Boolean);
+            var hasil = D.produk.filter(function (p) {
+              var teks = [p.nama, p.kode_barang, p.barcode, p.id].join(' ').toLowerCase();
+              return !kata.length || kata.every(function (k) { return teks.indexOf(k) > -1; });
+            });
+            selPilihEdit.innerHTML = hasil.length
+              ? hasil.slice(0, 100).map(function (p) {
+                  var hrg = p.varian && p.varian[0] ? p.varian[0].harga : 0;
+                  return '<option value="' + esc(p.id) + '">' + esc(p.nama) + ' (' + rp(hrg) + ' · Stok: ' + (p.stok || 0) + ')</option>';
+                }).join('')
+              : '<option value="">-- Barang tidak ditemukan --</option>';
+          };
+        }
         function gambarDaftarEdit() {
           var box = $('#editTrxDaftar', f);
           var sub = 0;
