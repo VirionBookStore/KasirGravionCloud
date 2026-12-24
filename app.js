@@ -1,6 +1,8 @@
 (function () {
   'use strict';
 
+  var WORKER_D1_URL = (window.KPG_WORKER_URL || (window.KPGApi && KPGApi.workerUrl) || 'https://kasir-gravion-api.angkasuci.workers.dev').replace(/\/+$/, '');
+
   // ---------- KONFIG gambar: ganti logo/foto cukup di sini (atau timpa berkas di img/) ----------
   var KONFIG = {
     logo: 'img/Logo.png',
@@ -3830,9 +3832,7 @@ sel.value = cabangTransaksiAktif || '';
 
     // --- 2. Update Data (Excel) langsung ke Cloudflare D1 ---
     var boxExcel = $('#statusUpdateExcel');
-
-    var WORKER_D1_URL = (window.KPG_WORKER_URL || (window.KPGApi && KPGApi.workerUrl) || 'https://kasir-gravion-api.angkasuci.workers.dev').replace(/\/+$/, '');
-
+    
     function tampilkanHasilImportD1(judul, hasil, namaFileGagal) {
       if (!boxExcel) return;
       var okCount = Number(hasil.processed) || 0;
