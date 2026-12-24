@@ -3816,6 +3816,92 @@ sel.value = cabangTransaksiAktif || '';
         });
       });
     };
+    // ---------- Export & Import Promo (Excel -> D1) ----------
+  var btnExportPromo = document.getElementById('btnExportPromo');
+  var fileImportPromo = document.getElementById('fileImportPromo');
+  var boxPromoExcel = document.getElementById('boxPromoExcel');
+
+  if (btnExportPromo) {
+    btnExportPromo.onclick = function () {
+      if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengambil data promo dari D1...';
+      fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo')
+        .then(function (res) { return res.json(); })
+        .then(function (json) {
+          if (!json.ok) throw new Error(json.error || 'Gagal mengambil data promo');
+          var rows = json.data || [];
+          var header = [
+            'id_promo', 'id_barang', 'tipe_promo', 'min_qty',
+            'besaran_promo', 'harga_bundling', 'status', 'supplier',
+            'nama_barang', 'harga_beli', 'harga_jual', 'stok',
+            'diubah_pada', 'id_cabang'
+          ];
+          var dataExport = rows.length ? rows : [header.reduce(function (o, k) { o[k] = ''; return o; }, {})];
+          var ws = XLSX.utils.json_to_sheet(dataExport, { header: header });
+          var wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Promo');
+          var tgl = new Date().toISOString().slice(0, 10);
+          XLSX.writeFile(wb, 'promo-d1-' + tgl + '.xlsx');
+          if (boxPromoExcel) {
+            boxPromoExcel.innerHTML = '<b style="color:#27ae60">Export selesai:</b> ' + rows.length + ' baris promo.';
+          }
+        })
+        .catch(function (err) {
+          if (boxPromoExcel) {
+            boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal export promo:</b> ' + esc(err.message);
+          }
+        });
+    };
+  }
+
+  if (fileImportPromo) {
+    fileImportPromo.onchange = function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (boxPromoExcel) boxPromoExcel.innerHTML = 'Membaca file Excel promo...';
+
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        try {
+          var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          var ws = wb.Sheets[wb.SheetNames[0]];
+          var rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+          if (!rows.length) {
+            if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">File Excel kosong.</b>';
+            return;
+          }
+
+          if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengirim ' + rows.length + ' baris promo ke D1...';
+
+          fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: rows })
+          })
+            .then(function (res) { return res.json(); })
+            .then(function (json) {
+              if (!json.ok) throw new Error(json.error || 'Gagal import promo');
+              if (boxPromoExcel) {
+                boxPromoExcel.innerHTML = '<b style="color:#27ae60">Import promo berhasil:</b> ' + json.count + ' baris tersimpan ke D1.';
+              }
+              fileImportPromo.value = '';
+            })
+            .catch(function (err) {
+              if (boxPromoExcel) {
+                boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal import promo:</b> ' + esc(err.message);
+              }
+              fileImportPromo.value = '';
+            });
+        } catch (err) {
+          if (boxPromoExcel) {
+            boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal membaca file:</b> ' + esc(err.message);
+          }
+          fileImportPromo.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    };
+  }
   }
 
   // ---------- Mulai ----------
