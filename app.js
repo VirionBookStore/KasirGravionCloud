@@ -701,23 +701,39 @@
       // Jangan kirim transaksi kasir lain dengan token pengguna yang sedang aktif.
       queue = queue.filter(function (item) { return !!activeUserId && item.owner_user_id === activeUserId; });
       adaAntreanSync = queue.length > 0;
-      return queue.reduce(function (chain, item) {
-        return chain.then(function () {
-          return KPGApi.call('syncPush', { token: token, transaksi: [item.payload] }).then(function (result) {
-            var ack = (result.hasil || []).find(function (x) { return x.client_id === item.client_id; });
-            if (!ack || (!ack.ok && !ack.duplicate)) throw new Error(ack && ack.error || 'Transaksi belum diterima server.');
-            return KPGStorage.removeOutbox(item.client_id).then(function () {
-              var local = D.transaksi.find(function (t) { return t.client_id === item.client_id; });
-              if (local) local.sync_status = 'TERSINKRON';
-              return simpan();
-            });
-          }).catch(function (err) {
+      if (!adaAntreanSync) return Promise.resolve();
+      return KPGApi.call('syncPush', {
+        token: token,
+        transaksi: queue.map(function (item) { return item.payload; })
+      }).then(function (result) {
+        var hasilList = Array.isArray(result && result.hasil) ? result.hasil : [];
+        return queue.reduce(function (chain, item) {
+          return chain.then(function () {
+            var ack = hasilList.find(function (x) { return x.client_id === item.client_id; });
             var local = D.transaksi.find(function (t) { return t.client_id === item.client_id; });
-            if (local) { local.sync_status = 'MENUNGGU'; local.sync_error = err.message; }
-            return simpan();
+            if (ack && (ack.ok || ack.duplicate)) {
+              return KPGStorage.removeOutbox(item.client_id).then(function () {
+                if (local) {
+                  local.sync_status = 'TERSINKRON';
+                  delete local.sync_error;
+                }
+              });
+            }
+            if (local) {
+              local.sync_status = 'MENUNGGU';
+              local.sync_error = (ack && ack.error) || 'Transaksi belum diterima server.';
+            }
           });
+        }, Promise.resolve()).then(function () {
+          return simpan();
         });
-      }, Promise.resolve());
+      }).catch(function (err) {
+        queue.forEach(function (item) {
+          var local = D.transaksi.find(function (t) { return t.client_id === item.client_id; });
+          if (local) { local.sync_status = 'MENUNGGU'; local.sync_error = err.message; }
+        });
+        return simpan();
+      });
     }).then(function () {
       if (!adaAntreanSync) return;
       // Setelah server mengonfirmasi antrean, ambil stok terbaru dari cabang server.
@@ -2631,14 +2647,14 @@ sel.value = cabangTransaksiAktif || '';
           id: idTrx || cid,
           client_id: cid,
           waktu: srv.waktu || new Date().toISOString(),
-          kasir: String(srv.kasir || 'Server'),
-          id_user: String(srv.id_user || ''),
-          id_cabang: String(srv.id_cabang || ''),
-          nama_cabang: String(srv.nama_cabang || srv.id_cabang || ''),
+          kasir: String(srv.kasir || srv.nama_kasir || (itemLama && itemLama.kasir) || 'Server'),
+          id_user: String(srv.id_user || (itemLama && itemLama.id_user) || ''),
+          id_cabang: String(srv.id_cabang || (itemLama && itemLama.id_cabang) || ''),
+          nama_cabang: String(srv.nama_cabang || srv.id_cabang || (itemLama && itemLama.nama_cabang) || ''),
           subtotal: Number(srv.subtotal) || Number(srv.total) || 0,
           diskon: Number(srv.diskon != null ? srv.diskon : (srv.diskon_transaksi != null ? srv.diskon_transaksi : (srv.potongan != null ? srv.potongan : 0))) || 0,
           total: Number(srv.total) || 0,
-          metode: String(srv.metode || 'tunai').toLowerCase(),
+          metode: String(srv.metode || srv.metode_bayar || (itemLama && itemLama.metode) || 'tunai').toLowerCase(),
           bayar: Number(srv.bayar) || Number(srv.total) || 0,
           kembali: Number(srv.kembali) || 0,
           status: String(srv.status || 'SELESAI').toUpperCase(),
@@ -3329,7 +3345,7 @@ sel.value = cabangTransaksiAktif || '';
     $('#formLoginOnline').onsubmit = loginOnline;
     if (window.addEventListener) window.addEventListener('online', syncPending);
     // Coba ulang antrean tertunda berkala selama aplikasi masih terbuka.
-    if (!window.__kpgRetryTimer) window.__kpgRetryTimer = setInterval(syncPending, 60000);
+    if (!window.__kpgRetryTimer) window.__kpgRetryTimer = setInterval(syncPending, 15000);
 
     $('#cariProduk').oninput = function () {
       if (timerCariProduk) clearTimeout(timerCariProduk);
