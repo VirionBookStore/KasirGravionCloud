@@ -894,7 +894,7 @@
     if (!paksa && daftarPromoAktif.length && Date.now() - promoLastFetchAt < 60000) {
       return Promise.resolve(daftarPromoAktif);
     }
-    return fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo')
+    return fetch(WORKER_D1_URL + '/promo')
       .then(function (r) { return r.json(); })
       .then(function (json) {
         if (json && json.ok && Array.isArray(json.data)) {
@@ -1196,6 +1196,8 @@
           }
           item.qty=qty; item.harga=harga; item.harga_diubah=!!ckH.checked;
           item.diskon_item=diskon; item.diskon_tipe=ckD.checked?tipe:'rp'; item.diskon_nilai=ckD.checked?nilai:0;
+          item.diskon_manual=!!ckD.checked;
+          if (item.diskon_manual) item.promo_label='';
           item.catatan=ckC.checked?String($('#editCatatan',f).value||'').trim():'';
           renderKeranjang(); updateKartuProduk(item.pid); tutupDialog();
         };
@@ -1369,21 +1371,7 @@ sel.value = cabangTransaksiAktif || '';
         }).catch(function(e){ console.warn('Background refresh cabang gagal:',e); });
         return D.produk;
       }
-      // Cache katalog belum ada, tetapi snapshot stok pada state lokal masih dapat dipakai.
-      if (!navigator.onLine) {
-        var snapshotCabang = D.stokPerCabang && D.stokPerCabang[cabang];
-        if (snapshotCabang && D.produk.length) {
-          D.produk.forEach(function (p) {
-            if (Object.prototype.hasOwnProperty.call(snapshotCabang, String(p.id))) p.stok = Number(snapshotCabang[String(p.id)]) || 0;
-          });
-          D.id_cabang_aktif = cabang; cabangTransaksiAktif = cabang;
-          produkKasirCache = D.produk.map(function (p) { return Object.assign({}, p); });
-          tampilkanLoaderCabangKasir = false; sedangMuatCabangKasir = false;
-          renderPOS();
-          return D.produk;
-        }
-        throw new Error('Snapshot stok cabang belum tersedia di perangkat. Login online dan muat data cabang terlebih dahulu.');
-      }
+     
       // Cache katalog belum ada, tetapi snapshot stok pada state lokal masih dapat dipakai.
       if (!navigator.onLine) {
         var snapshotCabang = D.stokPerCabang && D.stokPerCabang[cabang];
@@ -3983,8 +3971,12 @@ sel.value = cabangTransaksiAktif || '';
 
   if (btnExportPromo) {
     btnExportPromo.onclick = function () {
+      if (typeof XLSX === 'undefined') {
+        if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">Library Excel belum termuat.</b> Periksa koneksi internet lalu refresh.';
+        return toast('Library Excel belum termuat.');
+      }
       if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengambil data promo dari D1...';
-      fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo')
+      fetch(WORKER_D1_URL + '/promo')
         .then(function (res) { return res.json(); })
         .then(function (json) {
           if (!json.ok) throw new Error(json.error || 'Gagal mengambil data promo');
@@ -4017,6 +4009,11 @@ sel.value = cabangTransaksiAktif || '';
     fileImportPromo.onchange = function (e) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
+      if (typeof XLSX === 'undefined') {
+        if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">Library Excel belum termuat.</b> Periksa koneksi internet lalu refresh.';
+        fileImportPromo.value = '';
+        return toast('Library Excel belum termuat.');
+      }
       if (boxPromoExcel) boxPromoExcel.innerHTML = 'Membaca file Excel promo...';
 
       var reader = new FileReader();
@@ -4033,7 +4030,7 @@ sel.value = cabangTransaksiAktif || '';
 
           if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengirim ' + rows.length + ' baris promo ke D1...';
 
-          fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo/import', {
+          fetch(WORKER_D1_URL + '/promo/import', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ rows: rows })
@@ -4067,7 +4064,7 @@ sel.value = cabangTransaksiAktif || '';
   var isiSubAtur = document.getElementById('isiSubAtur');
   var statusSubAtur = document.getElementById('statusSubAtur');
   var btnMuatUlangSubAtur = document.getElementById('btnMuatUlangSubAtur');
-  var API_D1_BASE = 'https://kasir-gravion-api.angkasuci.workers.dev';
+  var API_D1_BASE = WORKER_D1_URL;
   var tabSubAturAktif = 'promo';
   var cacheReturD1 = { header: [], detail: [] };
   var cacheMasukD1 = { header: [], detail: [] };
