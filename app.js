@@ -654,20 +654,36 @@
   }
   var sedangSync = false;
   function payloadTransaksiLokal(trx) {
-    return { client_id: trx.client_id, no_nota: trx.id, waktu: trx.waktu,
+    return {
+      client_id: trx.client_id,
+      no_nota: trx.id,
+      waktu: trx.waktu,
       id_cabang: trx.id_cabang || D.id_cabang_aktif || '',
-      subtotal: trx.subtotal, diskon: trx.diskon, total: trx.total,
+      id_user: trx.id_user || (pengguna && pengguna.id_user) || '',
+      nama_kasir: trx.kasir || (pengguna && pengguna.nama) || '',
+      subtotal: trx.subtotal,
+      diskon: trx.diskon,
+      total: trx.total,
       metode_bayar: String(trx.metode || 'tunai').toUpperCase(),
-      bayar: trx.bayar, kembali: trx.kembali,
+      bayar: trx.bayar,
+      kembali: trx.kembali,
+      catatan: trx.catatan || '',
       items: (trx.items || []).map(function (i) {
-        return { id_barang: i.pid, nama_barang: i.nama, varian: i.varian,
-          qty: i.qty, harga: i.harga, diskon_item: Number(i.diskon_item) || 0 };
-      }) };
+        return {
+          id_barang: i.pid,
+          nama_barang: i.nama,
+          varian: i.varian,
+          qty: i.qty,
+          harga: i.harga,
+          diskon_item: Number(i.diskon_item) || 0
+        };
+      })
+    };
   }
   function syncPending() {
     var token = null;
     try { token = localStorage.getItem('kpg-token'); } catch (e) {}
-    if (!token || !navigator.onLine || sedangSync || !window.KPGStorage) return;
+    if (!token || !navigator.onLine || sedangSync || !window.KPGStorage) return Promise.resolve();
     sedangSync = true;
     // Pulihkan antrean dari transaksi lokal yang belum mendapat ACK server.
     // Ini juga memperbaiki kondisi jika browser sempat berhenti di antara dua penulisan.
@@ -681,7 +697,7 @@
     var activeUserId = '';
     try { var activeUser = JSON.parse(localStorage.getItem('kpg-user') || 'null'); activeUserId = activeUser && activeUser.id_user || ''; } catch (e) {}
     var adaAntreanSync = false;
-    repair.then(function () { return KPGStorage.listOutbox(100); }).then(function (queue) {
+    return repair.then(function () { return KPGStorage.listOutbox(100); }).then(function (queue) {
       // Jangan kirim transaksi kasir lain dengan token pengguna yang sedang aktif.
       queue = queue.filter(function (item) { return !!activeUserId && item.owner_user_id === activeUserId; });
       adaAntreanSync = queue.length > 0;
@@ -1721,6 +1737,9 @@ sel.value = cabangTransaksiAktif || '';
     teks += barisLR('TOTAL', rp(trx.total));
     teks += barisLR(String(trx.metode || '').toUpperCase(), rp(trx.bayar));
     if (trx.metode === 'tunai') teks += barisLR('Kembali', rp(trx.kembali));
+    if (trx.catatan) {
+      teks += garis + 'Ket: ' + String(trx.catatan) + '\n';
+    }
     teks += garis + '\x1B\x61\x01' + (toko.footer || 'Terima kasih!') + '\n\n\n\x1D\x56\x00';
 
     var encoder = new TextEncoder();
@@ -1755,6 +1774,7 @@ sel.value = cabangTransaksiAktif || '';
 
       var tmp = document.createElement('canvas').getContext('2d');
       tmp.font = '600 19px Arial, sans-serif';
+      var barisCatatan = trx.catatan ? bungkusTeks(tmp, 'Ket: ' + String(trx.catatan), W - pad * 2) : [];
       var barisItem = [];
       items.forEach(function (it) {
         var nm = String(it.nama || 'Barang') + (it.varian && it.varian !== 'Reguler' ? ' (' + it.varian + ')' : '');
@@ -1772,8 +1792,9 @@ sel.value = cabangTransaksiAktif || '';
           return tot + (b.lines.length * 25) + lh + (disc ? lh : 0) + 6;
         }, 0);
         var summaryH = 28 + lh + (Number(trx.diskon || 0) ? lh : 0) + (lh + 4) + lh + (trx.metode === 'tunai' ? lh : 0);
+        var catatanH = barisCatatan.length ? (barisCatatan.length * 24) + 18 : 0;
         var footerH = 32 + 48;
-        var H = headerH + metaH + itemsH + summaryH + footerH;
+        var H = headerH + metaH + itemsH + summaryH + catatanH + footerH;
 
         var canvas = document.createElement('canvas');
         canvas.width = W;
@@ -1837,6 +1858,13 @@ sel.value = cabangTransaksiAktif || '';
         lr('TOTAL', rp(trx.total), true);
         lr(String(trx.metode || '').toUpperCase(), rp(trx.bayar), false);
         if (trx.metode === 'tunai') lr('Kembali', rp(trx.kembali), false);
+        if (barisCatatan.length) {
+          garisPutus();
+          ctx.font = '17px Arial, sans-serif';
+          ctx.textAlign = 'left';
+          barisCatatan.forEach(function (line) { ctx.fillText(line, pad, y); y += 24; });
+          y += 4;
+        }
         garisPutus();
 
         ctx.textAlign = 'center'; ctx.font = '18px Arial, sans-serif';
@@ -2029,6 +2057,7 @@ sel.value = cabangTransaksiAktif || '';
       '<div>No: ' + htm(trx.id) + '</div><div>' + htm(fmtWaktu(trx.waktu)) + '</div><div>Kasir: ' + htm(trx.kasir || '-') + '</div><div class="line"></div>' + rows + '<div class="line"></div>' +
       '<div class="baris"><span>Subtotal</span><span>' + htm(rpCetak(trx.subtotal)) + '</span></div>' + (Number(trx.diskon || 0) ? '<div class="baris"><span>Diskon</span><span>-' + htm(rpCetak(trx.diskon)) + '</span></div>' : '') +
       '<div class="baris total"><span>TOTAL</span><span>' + htm(rpCetak(trx.total)) + '</span></div><div class="baris"><span>' + htm(String(trx.metode || '').toUpperCase()) + '</span><span>' + htm(rpCetak(trx.bayar)) + '</span></div>' + (trx.metode === 'tunai' ? '<div class="baris"><span>Kembali</span><span>' + htm(rpCetak(trx.kembali)) + '</span></div>' : '') +
+      (trx.catatan ? '<div class="line"></div><div style="font-size:11px;white-space:pre-line;overflow-wrap:anywhere"><b>Ket:</b> ' + htm(trx.catatan) + '</div>' : '') +
       '<div class="line"></div><div class="foot">' + htm(toko.footer || 'Terima kasih sudah belanja!') + '</div><script>window.onload=function(){setTimeout(function(){window.focus();window.print();},250)};window.onafterprint=function(){window.close()};<\/script></body></html>';
     win.document.open(); win.document.write(html); win.document.close();
     toast('Pilih printer USB / Wi-Fi pada dialog cetak perangkat.');
@@ -2613,6 +2642,7 @@ sel.value = cabangTransaksiAktif || '';
           bayar: Number(srv.bayar) || Number(srv.total) || 0,
           kembali: Number(srv.kembali) || 0,
           status: String(srv.status || 'SELESAI').toUpperCase(),
+          catatan: String(srv.catatan || ''),
           sync_status: 'TERSINKRON',
           items: Array.isArray(srv.items) ? srv.items.map(function (it) {
             return {
@@ -2782,6 +2812,7 @@ sel.value = cabangTransaksiAktif || '';
               trx.total = Number(res.data.total) || 0;
               trx.bayar = Number(res.data.bayar) || trx.total;
               trx.kembali = Number(res.data.kembali) || 0;
+              trx.catatan = res.data.catatan || catatan || trx.catatan || '';
               trx.items = editItems.map(function (it) { return Object.assign({}, it); });
             }
             produkKasirCache = null;
@@ -3571,9 +3602,10 @@ sel.value = cabangTransaksiAktif || '';
       if (!token) return toast('Sesi online tidak ditemukan. Login online terlebih dahulu.');
       btnSyncManual.disabled = true;
       toast('Menjalankan sinkronisasi manual...');
-      syncPending();
-      var cabangPull = (pengguna && pengguna.peran === 'owner') ? '' : (pengguna && pengguna.id_cabang || D.id_cabang_aktif || '');
-      KPGApi.call('syncPull', { token: token, since: '', id_cabang: cabangPull })
+      Promise.resolve(syncPending()).then(function () {
+        var cabangPull = (pengguna && pengguna.peran === 'owner') ? '' : (pengguna && pengguna.id_cabang || D.id_cabang_aktif || '');
+        return KPGApi.call('syncPull', { token: token, since: '', id_cabang: cabangPull });
+      })
         .then(function (data) {
           terapkanSyncPull(data, pengguna);
           produkKasirCache = null;
