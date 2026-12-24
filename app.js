@@ -763,6 +763,7 @@
     try { $('main').scrollTop = 0; } catch (e) {}
     $$('.nav').forEach(function (b) { b.classList.toggle('aktif', b.dataset.hal === hal); });
     ({ kasir: function () {
+      muatPromoAktifKasir();
         if (pengguna && pengguna.peran === 'owner') {
           if (produkKasirCache) { D.produk = produkKasirCache.map(function (p) { return Object.assign({}, p); }); sumberProdukPOS = null; renderPOS(); }
           // Hindari meminta ulang seluruh katalog setiap kali tab kasir dibuka.
@@ -879,7 +880,116 @@
     ['#kerJumlah', '#fabKeranjang'].forEach(function (q) { var e = $(q); if (e) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } });
   }
 
+  // ---------- Cache & Hitung Promo Otomatis (D1) ----------
+  var daftarPromoAktif = [];
+  var promoLastFetchAt = 0;
+
+  function muatPromoAktifKasir(paksa) {
+    if (!navigator.onLine) {
+      if (!daftarPromoAktif.length) {
+        try { daftarPromoAktif = JSON.parse(localStorage.getItem('kpg-promo-aktif-v1') || '[]'); } catch (e) {}
+      }
+      return Promise.resolve(daftarPromoAktif);
+    }
+    if (!paksa && daftarPromoAktif.length && Date.now() - promoLastFetchAt < 60000) {
+      return Promise.resolve(daftarPromoAktif);
+    }
+    return fetch('https://kasir-gravion-api.angkasuci.workers.dev/promo')
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (json && json.ok && Array.isArray(json.data)) {
+          daftarPromoAktif = json.data.filter(function (p) {
+            return String(p.status || '').toUpperCase() === 'AKTIF';
+          });
+          promoLastFetchAt = Date.now();
+          try { localStorage.setItem('kpg-promo-aktif-v1', JSON.stringify(daftarPromoAktif)); } catch (e) {}
+          if (keranjang.length && $('#hal-kasir') && $('#hal-kasir').classList.contains('aktif')) {
+            renderKeranjang();
+          }
+        }
+        return daftarPromoAktif;
+      })
+      .catch(function (err) {
+        console.warn('Gagal memuat promo aktif:', err);
+        return daftarPromoAktif;
+      });
+  }
+
+  function cariPromoUntukItem(item, idCabang) {
+    if (!daftarPromoAktif.length || !item || item.is_retur || Number(item.qty || 0) <= 0) return null;
+    var pid = String(item.pid || '').trim();
+    var cab = String(idCabang || '').trim().toUpperCase();
+    var kandidat = daftarPromoAktif.filter(function (p) {
+      if (String(p.status || '').toUpperCase() !== 'AKTIF') return false;
+      if (String(p.id_barang || '').trim() !== pid) return false;
+      var pCab = String(p.id_cabang || '').trim().toUpperCase();
+      return !pCab || pCab === 'SEMUA' || pCab === cab;
+    });
+    if (!kandidat.length) return null;
+    // Prioritaskan promo khusus cabang jika ada
+    kandidat.sort(function (a, b) {
+      var aSpesifik = String(a.id_cabang || '').trim().toUpperCase() === cab ? 1 : 0;
+      var bSpesifik = String(b.id_cabang || '').trim().toUpperCase() === cab ? 1 : 0;
+      return bSpesifik - aSpesifik;
+    });
+    return kandidat[0];
+  }
+
+  function hitungPotonganPromoItem(item, idCabang) {
+    var qty = Number(item.qty || 0);
+    var harga = Number(item.harga || 0);
+    if (item.is_retur || qty <= 0 || harga <= 0) return { diskon: 0, label: '' };
+    var p = cariPromoUntukItem(item, idCabang);
+    if (!p) return { diskon: 0, label: '' };
+
+    var minQty = Math.max(1, Number(p.min_qty || 1));
+    if (qty < minQty) return { diskon: 0, label: '' };
+
+    var tipe = String(p.tipe_promo || '');
+    var bruto = qty * harga;
+    var diskon = 0;
+    var label = '';
+
+    if (tipe === '1') {
+      // Tipe 1: Disc %
+      var persen = Math.min(100, Math.max(0, Number(p.besaran_promo || 0)));
+      diskon = Math.round(bruto * persen / 100);
+      label = 'Promo ' + (p.id_promo || '') + ' (-' + persen + '%)';
+    } else if (tipe === '2') {
+      // Tipe 2: Disc Nominal per pcs
+      var nom = Math.max(0, Number(p.besaran_promo || 0));
+      diskon = Math.min(bruto, Math.round(nom * qty));
+      label = 'Promo ' + (p.id_promo || '') + ' (-' + rp(nom) + '/pcs)';
+    } else if (tipe === '3') {
+      // Tipe 3: Bundling Kelipatan
+      var hargaBundle = Math.max(0, Number(p.harga_bundling || 0));
+      var paket = Math.floor(qty / minQty);
+      var sisa = qty % minQty;
+      var totalBundle = (paket * hargaBundle) + (sisa * harga);
+      diskon = Math.max(0, Math.round(bruto - totalBundle));
+      if (diskon > 0) {
+        label = 'Bundle ' + (p.id_promo || '') + ' (' + paket + ' paket)';
+      }
+    }
+    return { diskon: diskon, label: label };
+  }
+
+  function terapkanPromoKeKeranjang() {
+    var cab = (pengguna && (pengguna.peran === 'owner' || pengguna.peran === 'admin'))
+      ? (cabangTransaksiAktif || pengguna.id_cabang || D.id_cabang_aktif || '')
+      : ((pengguna && pengguna.id_cabang) || D.id_cabang_aktif || '');
+    keranjang.forEach(function (item) {
+      if (item.is_retur || Number(item.qty || 0) <= 0) return;
+      // Jangan timpa jika kasir mengubah diskon secara manual di dialog edit item
+      if (item.diskon_manual) return;
+      var hasil = hitungPotonganPromoItem(item, cab);
+      item.diskon_item = hasil.diskon;
+      item.promo_label = hasil.label;
+    });
+  }
+
   function hitung() {
+    terapkanPromoKeKeranjang();
     var totalBeli = 0, totalRetur = 0, totalReturBruto = 0, totalDiskonRetur = 0, totalDiskonItem = 0, adaRetur = false;
     keranjang.forEach(function (i) {
       if (i.is_retur || i.qty < 0) {
@@ -926,7 +1036,7 @@
       var nom = isRet ? bruto + diskonItem : bruto - diskonItem;
       var subLabel = isRet
         ? '<span style="color:#c0392b;font-weight:700">Retur (transaksi)</span> · Brutto ' + rp(Math.abs(bruto)) + (diskonItem ? ' · Diskon ' + rp(diskonItem) : '') + ' · Bersih ' + rp(Math.abs(nom))
-        : esc(i.varian) + ' · ' + rp(i.harga) + (diskonItem ? ' · <span style="color:#c0392b">Disc ' + rp(diskonItem) + '</span>' : '') + (i.catatan ? ' · <span>' + esc(i.catatan) + '</span>' : '');
+        : esc(i.varian) + ' · ' + rp(i.harga) + (diskonItem ? ' · <span style="color:#c0392b">Disc ' + rp(diskonItem) + (i.promo_label ? ' (' + esc(i.promo_label) + ')' : '') + '</span>' : '') + (i.catatan ? ' · <span>' + esc(i.catatan) + '</span>' : '');
       var ctrlQty = isRet
         ? '<span class="qty"><button data-n="' + n + '" data-hapus-retur="1" title="Hapus item retur" aria-label="Hapus retur">✕</button><span style="color:#c0392b;font-weight:700">' + i.qty + '</span></span>'
         : '<span class="qty"><button data-n="' + n + '" data-d="-1" aria-label="Kurangi ' + esc(i.nama) + '"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><span aria-live="polite">' + i.qty + '</span><button data-n="' + n + '" data-d="1" aria-label="Tambah ' + esc(i.nama) + '"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></span>';
