@@ -64,7 +64,7 @@
       if (!asetInti) return;
       tampil('Gagal memuat berkas inti: ' + sumber);
     } else {
-      tampil((e.message || 'JavaScript error') + (e.filename ? '\\n' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
+      tampil((e.message || 'JavaScript error') + (e.filename ? '\n' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
     }
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
@@ -269,8 +269,7 @@
         <h3>2. Update Data (Excel)</h3>
         <p class="redup kecil">
           <b>Import Barang Baru:</b> kolom wajib <code>id_barang, kode_barang, barcode, nama_barang, kategori, satuan, harga_beli, harga_jual, foto, status, id_supplier, nama_supplier</code>.<br>
-          <b>Import Perubahan Barang:</b> cukup isi <code>id_barang</code> + kolom yang berubah saja (misal <code>harga_beli</code>, <code>harga_jual</code>, <code>foto</code>, <code>id_supplier</code>, <code>nama_supplier</code>).<br>
-          <b>Import Stock Cabang:</b> kolom wajib <code>id_cabang, id_barang, stok</code> (stok akhir absolut &ge; 0) dan opsional <code>lokasi_rak</code>.
+          <b>Import Perubahan Barang:</b> cukup isi <code>id_barang</code> + kolom yang berubah saja (misal <code>harga_beli</code>, <code>harga_jual</code>, <code>foto</code>, <code>id_supplier</code>, <code>nama_supplier</code>).
         </p>
         <div class="aksi wrap">
           <button class="tombol" type="button" id="btnExportBarangExcel">Export Barang ke Excel</button>
@@ -278,24 +277,42 @@
           <input id="fileImportBarangBaru" type="file" accept=".xlsx,.xls,.csv" hidden>
           <label class="tombol" for="fileImportPerubahanBarang" style="cursor:pointer">Import Perubahan Barang (Excel)</label>
           <input id="fileImportPerubahanBarang" type="file" accept=".xlsx,.xls,.csv" hidden>
-          <label class="tombol" for="fileImportStokCabang" style="cursor:pointer">Import Stock Cabang (Excel)</label>
-          <input id="fileImportStokCabang" type="file" accept=".xlsx,.xls,.csv" hidden>
-          <button class="tombol" type="button" id="btnExportPromo">Export Promo ke Excel</button>
-          <label class="tombol" for="fileImportPromo" style="cursor:pointer">Import Promo (Excel)</label>
-          <input id="fileImportPromo" type="file" accept=".xlsx,.xls,.csv" hidden>
         </div>
         <div id="statusUpdateExcel" class="redup kecil" style="margin-top:10px"></div>
-        <div id="boxPromoExcel" class="redup kecil" style="margin-top:8px"></div>
       </div>
 
       <div class="panel" id="panelManajemenDataD1">
         <h3>3. Retur, Datang Barang &amp; Promo</h3>
-        <div class="aksi segmen" id="segSubMenuAtur" style="margin:10px 0 14px;display:flex;gap:6px;flex-wrap:wrap">
+        <div class="aksi segmen" id="segSubMenuAtur" style="margin:10px 0 12px;display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="tombol utama" data-sub="promo">Daftar Promo</button>
           <button type="button" class="tombol" data-sub="retur">Retur Barang</button>
           <button type="button" class="tombol" data-sub="masuk">Datang Barang</button>
+        </div>
+
+        <div id="barFilterSubAtur" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+          <label style="min-width:150px;flex:1">
+            <small class="redup">ID Cabang</small>
+            <select id="filterCabangSubAtur" class="cari-lebar">
+              <option value="SEMUA">Semua cabang</option>
+            </select>
+          </label>
+          <label id="wrapFilterSupplierSubAtur" style="min-width:160px;flex:1;display:none">
+            <small class="redup">Supplier</small>
+            <select id="filterSupplierSubAtur" class="cari-lebar">
+              <option value="SEMUA">Semua supplier</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="aksi wrap" id="barAksiSubAtur" style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="tombol utama" id="btnTambahSubAtur">+ Tambah Promo</button>
+          <label class="tombol" for="fileImportSubAtur" style="cursor:pointer" id="lblImportSubAtur">Import Excel</label>
+          <input id="fileImportSubAtur" type="file" accept=".xlsx,.xls,.csv" hidden>
+          <button type="button" class="tombol" id="btnExportSubAtur">Export Excel</button>
           <button type="button" class="tombol" id="btnMuatUlangSubAtur" style="margin-left:auto">Muat Ulang</button>
         </div>
+
+        <div id="boxSubAturExcel" class="redup kecil" style="margin-bottom:8px"></div>
         <div id="statusSubAtur" class="redup kecil" style="margin-bottom:8px"></div>
         <div id="isiSubAtur" style="overflow-x:auto"></div>
       </div>
@@ -328,6 +345,6 @@
 <script src="storage.js"></script>
   <script src="api.js?v=fast-online-login-1"></script>
   <script src="tema.js"></script>
-  <script src="app.js?v=d1-excel-8"></script>
+  <script src="app.js?v=d1-excel-9"></script>
 </body>
 </html>
