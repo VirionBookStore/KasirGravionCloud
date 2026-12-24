@@ -4007,110 +4007,59 @@ sel.value = cabangTransaksiAktif || '';
         });
       });
     };
-    // ---------- Export & Import Promo (Excel -> D1) ----------
-  var btnExportPromo = document.getElementById('btnExportPromo');
-  var fileImportPromo = document.getElementById('fileImportPromo');
-  var boxPromoExcel = document.getElementById('boxPromoExcel');
-
-  if (btnExportPromo) {
-    btnExportPromo.onclick = function () {
-      if (typeof XLSX === 'undefined') {
-        if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">Library Excel belum termuat.</b> Periksa koneksi internet lalu refresh.';
-        return toast('Library Excel belum termuat.');
-      }
-      if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengambil data promo dari D1...';
-      fetch(WORKER_D1_URL + '/promo')
-        .then(function (res) { return res.json(); })
-        .then(function (json) {
-          if (!json.ok) throw new Error(json.error || 'Gagal mengambil data promo');
-          var rows = json.data || [];
-          var header = [
-            'id_promo', 'id_barang', 'tipe_promo', 'min_qty',
-            'besaran_promo', 'harga_bundling', 'status', 'supplier',
-            'nama_barang', 'harga_beli', 'harga_jual', 'stok',
-            'diubah_pada', 'id_cabang'
-          ];
-          var dataExport = rows.length ? rows : [header.reduce(function (o, k) { o[k] = ''; return o; }, {})];
-          var ws = XLSX.utils.json_to_sheet(dataExport, { header: header });
-          var wb = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(wb, ws, 'Promo');
-          var tgl = new Date().toISOString().slice(0, 10);
-          XLSX.writeFile(wb, 'promo-d1-' + tgl + '.xlsx');
-          if (boxPromoExcel) {
-            boxPromoExcel.innerHTML = '<b style="color:#27ae60">Export selesai:</b> ' + rows.length + ' baris promo.';
-          }
-        })
-        .catch(function (err) {
-          if (boxPromoExcel) {
-            boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal export promo:</b> ' + esc(err.message);
-          }
-        });
-    };
-  }
-
-  if (fileImportPromo) {
-    fileImportPromo.onchange = function (e) {
-      var file = e.target.files && e.target.files[0];
-      if (!file) return;
-      if (typeof XLSX === 'undefined') {
-        if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">Library Excel belum termuat.</b> Periksa koneksi internet lalu refresh.';
-        fileImportPromo.value = '';
-        return toast('Library Excel belum termuat.');
-      }
-      if (boxPromoExcel) boxPromoExcel.innerHTML = 'Membaca file Excel promo...';
-
-      var reader = new FileReader();
-      reader.onload = function (ev) {
-        try {
-          var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
-          var ws = wb.Sheets[wb.SheetNames[0]];
-          var rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
-
-          if (!rows.length) {
-            if (boxPromoExcel) boxPromoExcel.innerHTML = '<b style="color:#c0392b">File Excel kosong.</b>';
-            return;
-          }
-
-          if (boxPromoExcel) boxPromoExcel.innerHTML = 'Mengirim ' + rows.length + ' baris promo ke D1...';
-
-          fetch(WORKER_D1_URL + '/promo/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rows: rows })
-          })
-            .then(function (res) { return res.json(); })
-            .then(function (json) {
-              if (!json.ok) throw new Error(json.error || 'Gagal import promo');
-              if (boxPromoExcel) {
-                boxPromoExcel.innerHTML = '<b style="color:#27ae60">Import promo berhasil:</b> ' + json.count + ' baris tersimpan ke D1.';
-              }
-              fileImportPromo.value = '';
-            })
-            .catch(function (err) {
-              if (boxPromoExcel) {
-                boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal import promo:</b> ' + esc(err.message);
-              }
-              fileImportPromo.value = '';
-            });
-        } catch (err) {
-          if (boxPromoExcel) {
-            boxPromoExcel.innerHTML = '<b style="color:#c0392b">Gagal membaca file:</b> ' + esc(err.message);
-          }
-          fileImportPromo.value = '';
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    };
-  }
-    // ---------- Sub-Menu Atur: Promo, Retur Barang, Datang Barang ----------
+    
+    // ---------- Sub-Menu Atur: Promo, Retur Barang, Datang Barang (D1) ----------
   var segSubMenuAtur = document.getElementById('segSubMenuAtur');
   var isiSubAtur = document.getElementById('isiSubAtur');
   var statusSubAtur = document.getElementById('statusSubAtur');
+  var boxSubAturExcel = document.getElementById('boxSubAturExcel');
+  var filterCabangSubAtur = document.getElementById('filterCabangSubAtur');
+  var wrapFilterSupplierSubAtur = document.getElementById('wrapFilterSupplierSubAtur');
+  var filterSupplierSubAtur = document.getElementById('filterSupplierSubAtur');
+  var btnTambahSubAtur = document.getElementById('btnTambahSubAtur');
+  var fileImportSubAtur = document.getElementById('fileImportSubAtur');
+  var btnExportSubAtur = document.getElementById('btnExportSubAtur');
   var btnMuatUlangSubAtur = document.getElementById('btnMuatUlangSubAtur');
+
   var API_D1_BASE = WORKER_D1_URL;
   var tabSubAturAktif = 'promo';
+  var cachePromoD1 = [];
   var cacheReturD1 = { header: [], detail: [] };
   var cacheMasukD1 = { header: [], detail: [] };
+
+  function isiOpsiFilterSubAtur() {
+    if (filterCabangSubAtur) {
+      var valLama = filterCabangSubAtur.value || 'SEMUA';
+      var listCab = Array.isArray(D.cabang) ? D.cabang : [];
+      var optCab = '<option value="SEMUA">Semua cabang</option>' + listCab.map(function (c) {
+        var id = String(c.id_cabang || '').trim();
+        return id ? '<option value="' + esc(id) + '">' + esc(c.nama_cabang || id) + ' (' + esc(id) + ')</option>' : '';
+      }).join('');
+      if (filterCabangSubAtur.innerHTML !== optCab) filterCabangSubAtur.innerHTML = optCab;
+      filterCabangSubAtur.value = Array.from(filterCabangSubAtur.options).some(function (o) { return o.value === valLama; }) ? valLama : 'SEMUA';
+    }
+    if (filterSupplierSubAtur) {
+      var supLama = filterSupplierSubAtur.value || 'SEMUA';
+      var listSup = Array.isArray(D.supplier) ? D.supplier : [];
+      var optSup = '<option value="SEMUA">Semua supplier</option>' + listSup.map(function (s) {
+        var nm = String(s.nama_supplier || s.id_supplier || '').trim();
+        return nm ? '<option value="' + esc(nm) + '">' + esc(nm) + '</option>' : '';
+      }).join('');
+      if (filterSupplierSubAtur.innerHTML !== optSup) filterSupplierSubAtur.innerHTML = optSup;
+      filterSupplierSubAtur.value = Array.from(filterSupplierSubAtur.options).some(function (o) { return o.value === supLama; }) ? supLama : 'SEMUA';
+    }
+  }
+
+  function segarkanLabelTombolSubAtur() {
+    if (wrapFilterSupplierSubAtur) {
+      wrapFilterSupplierSubAtur.style.display = tabSubAturAktif === 'promo' ? 'none' : '';
+    }
+    if (btnTambahSubAtur) {
+      if (tabSubAturAktif === 'promo') btnTambahSubAtur.textContent = '+ Tambah Promo';
+      else if (tabSubAturAktif === 'retur') btnTambahSubAtur.textContent = '+ Input Retur';
+      else btnTambahSubAtur.textContent = '+ Input Datang Barang';
+    }
+  }
 
   function cetakNotaUlang(judul, nomor, tanggal, cabang, catatan, items) {
     var barisHtml = (items || []).map(function (it) {
@@ -4142,18 +4091,33 @@ sel.value = cabangTransaksiAktif || '';
     w.document.close();
   }
 
+  function buatQueryFilterSubAtur() {
+    var cab = filterCabangSubAtur ? filterCabangSubAtur.value : 'SEMUA';
+    var sup = filterSupplierSubAtur ? filterSupplierSubAtur.value : 'SEMUA';
+    var q = [];
+    if (cab && cab !== 'SEMUA') q.push('id_cabang=' + encodeURIComponent(cab));
+    if (tabSubAturAktif !== 'promo' && sup && sup !== 'SEMUA') q.push('supplier=' + encodeURIComponent(sup));
+    return q.length ? ('?' + q.join('&')) : '';
+  }
+
   function muatSubMenuAtur(tab) {
     if (!isiSubAtur) return;
     tabSubAturAktif = tab || tabSubAturAktif;
+    isiOpsiFilterSubAtur();
+    segarkanLabelTombolSubAtur();
     if (statusSubAtur) statusSubAtur.textContent = 'Memuat data ' + tabSubAturAktif + ' dari D1...';
+    if (boxSubAturExcel) boxSubAturExcel.innerHTML = '';
     isiSubAtur.innerHTML = '';
 
+    var qs = buatQueryFilterSubAtur();
+
     if (tabSubAturAktif === 'promo') {
-      fetch(API_D1_BASE + '/promo')
+      fetch(API_D1_BASE + '/promo' + qs)
         .then(function (r) { return r.json(); })
         .then(function (json) {
           if (!json.ok) throw new Error(json.error || 'Gagal memuat promo');
           var rows = json.data || [];
+          cachePromoD1 = rows;
           if (statusSubAtur) statusSubAtur.textContent = 'Menampilkan ' + rows.length + ' baris promo.';
           if (!rows.length) {
             isiSubAtur.innerHTML = '<p class="redup kecil">Belum ada data promo di D1.</p>';
@@ -4216,7 +4180,7 @@ sel.value = cabangTransaksiAktif || '';
           if (statusSubAtur) statusSubAtur.textContent = 'Gagal memuat promo: ' + err.message;
         });
     } else if (tabSubAturAktif === 'retur') {
-      fetch(API_D1_BASE + '/retur')
+      fetch(API_D1_BASE + '/retur' + qs)
         .then(function (r) { return r.json(); })
         .then(function (json) {
           if (!json.ok) throw new Error(json.error || 'Gagal memuat retur');
@@ -4229,12 +4193,13 @@ sel.value = cabangTransaksiAktif || '';
           }
           var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
             '<thead><tr style="border-bottom:2px solid #ccc;text-align:left">' +
-            '<th style="padding:6px">No. Retur</th><th style="padding:6px">Tanggal / Cabang</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
+            '<th style="padding:6px">No. Retur</th><th style="padding:6px">Tanggal / Cabang / Supplier</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
             '</tr></thead><tbody>';
           rows.forEach(function (h, idx) {
-            var no = h.id_retur || h.no_retur || h.nomor || ('RTR-' + (idx + 1));
+            var no = h.no_dokumen || h.id_retur || h.no_retur || ('RTR-' + (idx + 1));
             var tgl = h.tanggal || h.dibuat_pada || h.waktu || '-';
             var cab = h.id_cabang || h.cabang || '-';
+            var sup = h.supplier || h.nama_supplier || '-';
             var items = (cacheReturD1.detail || []).filter(function (d) {
               return (d.id_retur && d.id_retur === h.id_retur) || (d.no_retur && d.no_retur === h.no_retur);
             });
@@ -4243,7 +4208,7 @@ sel.value = cabangTransaksiAktif || '';
             }).join(', ') : '<span class="redup">-</span>';
             html += '<tr style="border-bottom:1px solid #eee">' +
               '<td style="padding:6px"><b>' + esc(no) + '</b></td>' +
-              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + '</small></td>' +
+              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + ' · ' + esc(sup) + '</small></td>' +
               '<td style="padding:6px">' + listBrg + '</td>' +
               '<td style="padding:6px"><button type="button" class="tombol kecil" data-print-retur="' + idx + '">Print Ulang</button></td>' +
             '</tr>';
@@ -4259,7 +4224,7 @@ sel.value = cabangTransaksiAktif || '';
               var items = (cacheReturD1.detail || []).filter(function (d) {
                 return (d.id_retur && d.id_retur === h.id_retur) || (d.no_retur && d.no_retur === h.no_retur);
               });
-              cetakNotaUlang('NOTA RETUR BARANG', h.id_retur || h.no_retur || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.keterangan || h.alasan || '', items);
+              cetakNotaUlang('NOTA RETUR BARANG', h.no_dokumen || h.id_retur || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.catatan || h.keterangan || '', items);
             };
           });
         })
@@ -4267,7 +4232,7 @@ sel.value = cabangTransaksiAktif || '';
           if (statusSubAtur) statusSubAtur.textContent = 'Gagal memuat retur: ' + err.message;
         });
     } else if (tabSubAturAktif === 'masuk') {
-      fetch(API_D1_BASE + '/stok-masuk')
+      fetch(API_D1_BASE + '/stok-masuk' + qs)
         .then(function (r) { return r.json(); })
         .then(function (json) {
           if (!json.ok) throw new Error(json.error || 'Gagal memuat datang barang');
@@ -4280,12 +4245,13 @@ sel.value = cabangTransaksiAktif || '';
           }
           var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
             '<thead><tr style="border-bottom:2px solid #ccc;text-align:left">' +
-            '<th style="padding:6px">No. Masuk</th><th style="padding:6px">Tanggal / Cabang</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
+            '<th style="padding:6px">No. Masuk</th><th style="padding:6px">Tanggal / Cabang / Supplier</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
             '</tr></thead><tbody>';
           rows.forEach(function (h, idx) {
-            var no = h.id_masuk || h.id_stok_masuk || h.no_faktur || ('MSK-' + (idx + 1));
+            var no = h.no_dokumen || h.id_masuk || h.id_stok_masuk || ('MSK-' + (idx + 1));
             var tgl = h.tanggal || h.dibuat_pada || h.waktu || '-';
             var cab = h.id_cabang || h.cabang || '-';
+            var sup = h.supplier || h.nama_supplier || '-';
             var items = (cacheMasukD1.detail || []).filter(function (d) {
               return (d.id_masuk && d.id_masuk === h.id_masuk) || (d.id_stok_masuk && d.id_stok_masuk === h.id_stok_masuk);
             });
@@ -4294,7 +4260,7 @@ sel.value = cabangTransaksiAktif || '';
             }).join(', ') : '<span class="redup">-</span>';
             html += '<tr style="border-bottom:1px solid #eee">' +
               '<td style="padding:6px"><b>' + esc(no) + '</b></td>' +
-              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + '</small></td>' +
+              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + ' · ' + esc(sup) + '</small></td>' +
               '<td style="padding:6px">' + listBrg + '</td>' +
               '<td style="padding:6px"><button type="button" class="tombol kecil" data-print-masuk="' + idx + '">Print Ulang</button></td>' +
             '</tr>';
@@ -4310,7 +4276,7 @@ sel.value = cabangTransaksiAktif || '';
               var items = (cacheMasukD1.detail || []).filter(function (d) {
                 return (d.id_masuk && d.id_masuk === h.id_masuk) || (d.id_stok_masuk && d.id_stok_masuk === h.id_stok_masuk);
               });
-              cetakNotaUlang('BUKTI DATANG BARANG', h.id_masuk || h.id_stok_masuk || h.no_faktur || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.keterangan || h.catatan || '', items);
+              cetakNotaUlang('BUKTI DATANG BARANG', h.no_dokumen || h.id_masuk || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.catatan || h.keterangan || '', items);
             };
           });
         })
@@ -4319,6 +4285,225 @@ sel.value = cabangTransaksiAktif || '';
         });
     }
   }
+
+  // --- Dialog Input Manual: Promo / Retur / Datang Barang ---
+  function bukaModalTambahSubAtur() {
+    var listCab = Array.isArray(D.cabang) ? D.cabang : [];
+    var optCab = listCab.map(function (c) {
+      return '<option value="' + esc(c.id_cabang) + '">' + esc(c.nama_cabang || c.id_cabang) + ' (' + esc(c.id_cabang) + ')</option>';
+    }).join('');
+
+    if (tabSubAturAktif === 'promo') {
+      dialog(
+        '<h3>Tambah Promo (D1)</h3>' +
+        '<div class="form">' +
+          '<label>ID Barang<input id="mpIdBarang" required placeholder="Contoh: BRG001"></label>' +
+          '<label>Tipe Promo<select id="mpTipe"><option value="1">1 - Diskon Persen (%)</option><option value="2">2 - Diskon Nominal (Rp)</option><option value="3">3 - Harga Bundling</option></select></label>' +
+          '<label>Min Qty<input id="mpMinQty" type="number" min="1" value="1"></label>' +
+          '<label>Besaran Promo (% / Rp)<input id="mpBesaran" type="number" min="0" value="0"></label>' +
+          '<label>Harga Bundling (Khusus Tipe 3)<input id="mpBundling" type="number" min="0" value="0"></label>' +
+          '<label>ID Cabang (Kosong = Semua Cabang)<select id="mpCabang"><option value="">SEMUA CABANG</option>' + optCab + '</select></label>' +
+        '</div>' +
+        '<div class="dlg-aksi"><button type="button" class="tombol" id="mpBatal">Batal</button><button type="button" class="tombol utama" id="mpSimpan">Simpan Promo</button></div>',
+        function (f) {
+          $('#mpBatal', f).onclick = tutupDialog;
+          $('#mpSimpan', f).onclick = function () {
+            var idBarang = $('#mpIdBarang', f).value.trim();
+            if (!idBarang) return toast('ID Barang wajib diisi.');
+            var row = {
+              id_barang: idBarang,
+              tipe_promo: $('#mpTipe', f).value,
+              min_qty: Number($('#mpMinQty', f).value) || 1,
+              besaran_promo: Number($('#mpBesaran', f).value) || 0,
+              harga_bundling: Number($('#mpBundling', f).value) || 0,
+              status: 'AKTIF',
+              id_cabang: $('#mpCabang', f).value
+            };
+            fetch(API_D1_BASE + '/promo/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rows: [row] })
+            }).then(function (r) { return r.json(); }).then(function (res) {
+              if (!res.ok) throw new Error(res.error || 'Gagal');
+              tutupDialog();
+              toast('Promo tersimpan ke D1.');
+              muatSubMenuAtur('promo');
+            }).catch(function (err) { toast('Gagal simpan promo: ' + err.message); });
+          };
+        }
+      );
+      return;
+    }
+
+    var isRetur = tabSubAturAktif === 'retur';
+    var endpoint = isRetur ? '/retur' : '/stok-masuk';
+    var judul = isRetur ? 'Input Retur Barang ke Supplier' : 'Input Datang Barang (Stok Masuk)';
+    var labelBtn = isRetur ? 'Simpan Retur (- Stok)' : 'Simpan Barang Masuk (+ Stok)';
+
+    dialog(
+      '<h3>' + judul + '</h3>' +
+      '<div class="form">' +
+        '<label>No. Dokumen / Surat Jalan<input id="mdNoDok" placeholder="Opsional (otomatis jika kosong)"></label>' +
+        '<label>Tanggal<input id="mdTanggal" type="date" value="' + tglKey(new Date()) + '"></label>' +
+        '<label>Cabang<select id="mdCabang" required>' + optCab + '</select></label>' +
+        '<label>Supplier<input id="mdSupplier" placeholder="Nama supplier"></label>' +
+        '<label>ID Barang<input id="mdIdBarang" required placeholder="Contoh: BRG001"></label>' +
+        '<label>Nama Barang (opsional)<input id="mdNamaBarang" placeholder="Nama barang"></label>' +
+        '<label>Qty<input id="mdQty" type="number" min="1" value="1" required></label>' +
+        '<label>Catatan<input id="mdCatatan" placeholder="Keterangan"></label>' +
+      '</div>' +
+      '<div class="dlg-aksi"><button type="button" class="tombol" id="mdBatal">Batal</button><button type="button" class="tombol utama" id="mdSimpan">' + labelBtn + '</button></div>',
+      function (f) {
+        $('#mdBatal', f).onclick = tutupDialog;
+        $('#mdSimpan', f).onclick = function () {
+          var idCabang = $('#mdCabang', f).value;
+          var idBarang = $('#mdIdBarang', f).value.trim();
+          var qty = Math.max(1, Math.round(Number($('#mdQty', f).value) || 0));
+          if (!idCabang || !idBarang) return toast('Cabang dan ID Barang wajib diisi.');
+          fetch(API_D1_BASE + endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              no_dokumen: $('#mdNoDok', f).value.trim(),
+              tanggal: $('#mdTanggal', f).value,
+              id_cabang: idCabang,
+              supplier: $('#mdSupplier', f).value.trim(),
+              catatan: $('#mdCatatan', f).value.trim(),
+              items: [{
+                id_barang: idBarang,
+                nama_barang: $('#mdNamaBarang', f).value.trim(),
+                qty: qty
+              }]
+            })
+          }).then(function (r) { return r.json(); }).then(function (res) {
+            if (!res.ok) throw new Error(res.error || 'Gagal menyimpan');
+            tutupDialog();
+            toast((isRetur ? 'Retur' : 'Stok masuk') + ' berhasil disimpan & stok cabang diperbarui.');
+            muatSubMenuAtur(tabSubAturAktif);
+          }).catch(function (err) { toast('Gagal: ' + err.message); });
+        };
+      }
+    );
+  }
+
+  // --- Export Excel Terpusat (Promo / Retur / Datang Barang) ---
+  if (btnExportSubAtur) {
+    btnExportSubAtur.onclick = function () {
+      if (typeof XLSX === 'undefined') {
+        if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">Library Excel belum termuat.</b>';
+        return toast('Library Excel belum termuat.');
+      }
+      var tgl = new Date().toISOString().slice(0, 10);
+      if (tabSubAturAktif === 'promo') {
+        var header = ['id_promo', 'id_barang', 'tipe_promo', 'min_qty', 'besaran_promo', 'harga_bundling', 'status', 'supplier', 'nama_barang', 'harga_beli', 'harga_jual', 'stok', 'diubah_pada', 'id_cabang'];
+        var rows = cachePromoD1.length ? cachePromoD1 : [header.reduce(function (o, k) { o[k] = ''; return o; }, {})];
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows, { header: header }), 'Promo');
+        XLSX.writeFile(wb, 'promo-d1-' + tgl + '.xlsx');
+        if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#27ae60">Export Promo selesai:</b> ' + cachePromoD1.length + ' baris.';
+        return;
+      }
+
+      var isRetur = tabSubAturAktif === 'retur';
+      var cache = isRetur ? cacheReturD1 : cacheMasukD1;
+      var flat = [];
+      (cache.header || []).forEach(function (h) {
+        var items = (cache.detail || []).filter(function (d) {
+          return isRetur ? (d.id_retur === h.id_retur) : (d.id_masuk === h.id_masuk);
+        });
+        if (!items.length) {
+          flat.push({ no_dokumen: h.no_dokumen || h.id_retur || h.id_masuk || '', tanggal: h.tanggal || '', id_cabang: h.id_cabang || '', supplier: h.supplier || '', id_barang: '', nama_barang: '', qty: '', catatan: h.catatan || '' });
+        } else {
+          items.forEach(function (it) {
+            flat.push({ no_dokumen: h.no_dokumen || h.id_retur || h.id_masuk || '', tanggal: h.tanggal || '', id_cabang: h.id_cabang || '', supplier: h.supplier || '', id_barang: it.id_barang || '', nama_barang: it.nama_barang || '', qty: it.qty || 0, catatan: h.catatan || '' });
+          });
+        }
+      });
+      var headerDoc = ['no_dokumen', 'tanggal', 'id_cabang', 'supplier', 'id_barang', 'nama_barang', 'qty', 'catatan'];
+      var dataExp = flat.length ? flat : [headerDoc.reduce(function (o, k) { o[k] = ''; return o; }, {})];
+      var wbDoc = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wbDoc, XLSX.utils.json_to_sheet(dataExp, { header: headerDoc }), isRetur ? 'Retur' : 'DatangBarang');
+      XLSX.writeFile(wbDoc, (isRetur ? 'retur-barang-' : 'datang-barang-') + tgl + '.xlsx');
+      if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#27ae60">Export selesai:</b> ' + flat.length + ' baris.';
+    };
+  }
+
+  // --- Import Excel Terpusat (Promo / Retur / Datang Barang) ---
+  if (fileImportSubAtur) {
+    fileImportSubAtur.onchange = function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      bacaExcelRows(fileImportSubAtur, function (rows) {
+        if (!rows.length) {
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">File Excel kosong.</b>';
+          return;
+        }
+
+        if (tabSubAturAktif === 'promo') {
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = 'Mengirim ' + rows.length + ' baris promo ke D1...';
+          fetch(API_D1_BASE + '/promo/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: rows })
+          }).then(function (r) { return r.json(); }).then(function (json) {
+            if (!json.ok) throw new Error(json.error || 'Gagal import promo');
+            if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#27ae60">Import promo berhasil:</b> ' + json.count + ' baris.';
+            muatSubMenuAtur('promo');
+          }).catch(function (err) {
+            if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">Gagal import promo:</b> ' + esc(err.message);
+          });
+          return;
+        }
+
+        var isRetur = tabSubAturAktif === 'retur';
+        var endpoint = isRetur ? '/retur' : '/stok-masuk';
+        var cabDefault = (filterCabangSubAtur && filterCabangSubAtur.value !== 'SEMUA') ? filterCabangSubAtur.value : '';
+        var supDefault = (filterSupplierSubAtur && filterSupplierSubAtur.value !== 'SEMUA') ? filterSupplierSubAtur.value : '';
+        var items = rows.map(function (r) {
+          return {
+            id_barang: String(r.id_barang || '').replace(/\.0$/, '').trim(),
+            nama_barang: String(r.nama_barang || '').trim(),
+            qty: Math.max(0, Math.round(Number(r.qty || r.stok || 0)))
+          };
+        }).filter(function (it) { return it.id_barang && it.qty > 0; });
+
+        if (!items.length) {
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">Tidak ada baris valid (wajib id_barang & qty > 0).</b>';
+          return;
+        }
+
+        var idCabang = String(rows[0].id_cabang || cabDefault || '').trim();
+        if (!idCabang) {
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">ID Cabang wajib diisi di Excel atau dipilih pada filter di atas.</b>';
+          return;
+        }
+
+        if (boxSubAturExcel) boxSubAturExcel.innerHTML = 'Mengirim ' + items.length + ' barang ke D1...';
+        fetch(API_D1_BASE + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            no_dokumen: String(rows[0].no_dokumen || '').trim(),
+            tanggal: String(rows[0].tanggal || new Date().toISOString().slice(0, 10)).trim(),
+            id_cabang: idCabang,
+            supplier: String(rows[0].supplier || supDefault || '').trim(),
+            catatan: String(rows[0].catatan || 'Import Excel').trim(),
+            items: items
+          })
+        }).then(function (r) { return r.json(); }).then(function (json) {
+          if (!json.ok) throw new Error(json.error || 'Gagal import');
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#27ae60">Import berhasil:</b> ' + items.length + ' barang diproses.';
+          muatSubMenuAtur(tabSubAturAktif);
+        }).catch(function (err) {
+          if (boxSubAturExcel) boxSubAturExcel.innerHTML = '<b style="color:#c0392b">Gagal import:</b> ' + esc(err.message);
+        });
+      });
+    };
+  }
+
+  if (btnTambahSubAtur) btnTambahSubAtur.onclick = bukaModalTambahSubAtur;
+  if (filterCabangSubAtur) filterCabangSubAtur.onchange = function () { muatSubMenuAtur(tabSubAturAktif); };
+  if (filterSupplierSubAtur) filterSupplierSubAtur.onchange = function () { muatSubMenuAtur(tabSubAturAktif); };
 
   if (segSubMenuAtur) {
     segSubMenuAtur.querySelectorAll('[data-sub]').forEach(function (btn) {
@@ -4332,7 +4517,6 @@ sel.value = cabangTransaksiAktif || '';
   }
   if (btnMuatUlangSubAtur) {
     btnMuatUlangSubAtur.onclick = function () { muatSubMenuAtur(tabSubAturAktif); };
-  }
   }
 
   // ---------- Mulai ----------
