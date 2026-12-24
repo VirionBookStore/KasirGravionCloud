@@ -3902,6 +3902,237 @@ sel.value = cabangTransaksiAktif || '';
       reader.readAsArrayBuffer(file);
     };
   }
+    // ---------- Sub-Menu Atur: Promo, Retur Barang, Datang Barang ----------
+  var segSubMenuAtur = document.getElementById('segSubMenuAtur');
+  var isiSubAtur = document.getElementById('isiSubAtur');
+  var statusSubAtur = document.getElementById('statusSubAtur');
+  var btnMuatUlangSubAtur = document.getElementById('btnMuatUlangSubAtur');
+  var API_D1_BASE = 'https://kasir-gravion-api.angkasuci.workers.dev';
+  var tabSubAturAktif = 'promo';
+  var cacheReturD1 = { header: [], detail: [] };
+  var cacheMasukD1 = { header: [], detail: [] };
+
+  function cetakNotaUlang(judul, nomor, tanggal, cabang, catatan, items) {
+    var barisHtml = (items || []).map(function (it) {
+      var nm = esc(it.nama_barang || it.id_barang || '-');
+      var qty = Number(it.qty || it.jumlah || 0);
+      var hrg = Number(it.harga || it.harga_beli || it.harga_jual || 0);
+      var sub = hrg ? ('Rp' + (qty * hrg).toLocaleString('id-ID')) : '';
+      return '<tr>' +
+        '<td style="padding:6px;border-bottom:1px solid #ddd">' + nm + '<br><small style="color:#666">' + esc(it.id_barang || '') + '</small></td>' +
+        '<td style="padding:6px;border-bottom:1px solid #ddd;text-align:center">' + qty + '</td>' +
+        '<td style="padding:6px;border-bottom:1px solid #ddd;text-align:right">' + (sub || '-') + '</td>' +
+      '</tr>';
+    }).join('');
+    var w = window.open('', '_blank', 'width=420,height=640');
+    if (!w) return toast('Izinkan pop-up browser untuk mencetak.');
+    w.document.write(
+      '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(judul) + '</title>' +
+      '<style>body{font-family:system-ui,sans-serif;padding:16px;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:10px}th{text-align:left;border-bottom:2px solid #333;padding:6px}</style></head><body>' +
+      '<h3 style="margin:0 0 4px">' + esc(judul) + '</h3>' +
+      '<div>No: <b>' + esc(nomor || '-') + '</b></div>' +
+      '<div>Tanggal: ' + esc(tanggal || '-') + '</div>' +
+      '<div>Cabang: ' + esc(cabang || '-') + '</div>' +
+      (catatan ? '<div>Catatan: ' + esc(catatan) + '</div>' : '') +
+      '<table><thead><tr><th>Barang</th><th style="text-align:center">Qty</th><th style="text-align:right">Subtotal</th></tr></thead><tbody>' +
+      (barisHtml || '<tr><td colspan="3" style="padding:8px;color:#666">Tidak ada rincian barang.</td></tr>') +
+      '</tbody></table>' +
+      '<script>window.onload=function(){window.print();};<\/script></body></html>'
+    );
+    w.document.close();
+  }
+
+  function muatSubMenuAtur(tab) {
+    if (!isiSubAtur) return;
+    tabSubAturAktif = tab || tabSubAturAktif;
+    if (statusSubAtur) statusSubAtur.textContent = 'Memuat data ' + tabSubAturAktif + ' dari D1...';
+    isiSubAtur.innerHTML = '';
+
+    if (tabSubAturAktif === 'promo') {
+      fetch(API_D1_BASE + '/promo')
+        .then(function (r) { return r.json(); })
+        .then(function (json) {
+          if (!json.ok) throw new Error(json.error || 'Gagal memuat promo');
+          var rows = json.data || [];
+          if (statusSubAtur) statusSubAtur.textContent = 'Menampilkan ' + rows.length + ' baris promo.';
+          if (!rows.length) {
+            isiSubAtur.innerHTML = '<p class="redup kecil">Belum ada data promo di D1.</p>';
+            return;
+          }
+          var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+            '<thead><tr style="border-bottom:2px solid #ccc;text-align:left">' +
+            '<th style="padding:6px">ID Promo</th><th style="padding:6px">Barang</th><th style="padding:6px">Tipe / Syarat</th><th style="padding:6px">Status</th><th style="padding:6px">Aksi</th>' +
+            '</tr></thead><tbody>';
+          rows.forEach(function (p) {
+            var tipeLabel = String(p.tipe_promo) === '1' ? 'Disc ' + p.besaran_promo + '%' :
+                            String(p.tipe_promo) === '2' ? 'Disc Rp' + Number(p.besaran_promo || 0).toLocaleString('id-ID') :
+                            String(p.tipe_promo) === '3' ? 'Bundle Rp' + Number(p.harga_bundling || 0).toLocaleString('id-ID') :
+                            'Tipe ' + p.tipe_promo;
+            var aktif = String(p.status || '').toUpperCase() === 'AKTIF';
+            html += '<tr style="border-bottom:1px solid #eee">' +
+              '<td style="padding:6px"><b>' + esc(p.id_promo || '-') + '</b><br><small>' + esc(p.id_cabang || 'SEMUA') + '</small></td>' +
+              '<td style="padding:6px">' + esc(p.nama_barang || '-') + '<br><small>' + esc(p.id_barang || '') + '</small></td>' +
+              '<td style="padding:6px">' + esc(tipeLabel) + '<br><small>Min qty: ' + esc(p.min_qty || 1) + '</small></td>' +
+              '<td style="padding:6px"><b style="color:' + (aktif ? '#27ae60' : '#7f8c8d') + '">' + esc(p.status || '-') + '</b></td>' +
+              '<td style="padding:6px;white-space:nowrap">' +
+                (aktif ? '<button type="button" class="tombol kecil" data-promo-selesai="' + esc(p.id_promo) + '">Selesai</button> ' : '') +
+                '<button type="button" class="tombol kecil bahaya" data-promo-hapus="' + esc(p.id_promo) + '">Hapus</button>' +
+              '</td></tr>';
+          });
+          html += '</tbody></table>';
+          isiSubAtur.innerHTML = html;
+
+          isiSubAtur.querySelectorAll('[data-promo-selesai]').forEach(function (btn) {
+            btn.onclick = function () {
+              var idP = btn.getAttribute('data-promo-selesai');
+              if (!confirm('Tandai promo "' + idP + '" sebagai SELESAI?')) return;
+              fetch(API_D1_BASE + '/promo/status', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id_promo: idP, status: 'SELESAI' })
+              }).then(function (r) { return r.json(); }).then(function (res) {
+                if (!res.ok) throw new Error(res.error || 'Gagal');
+                muatSubMenuAtur('promo');
+              }).catch(function (err) { toast('Gagal: ' + err.message); });
+            };
+          });
+
+          isiSubAtur.querySelectorAll('[data-promo-hapus]').forEach(function (btn) {
+            btn.onclick = function () {
+              var idP = btn.getAttribute('data-promo-hapus');
+              if (!confirm('Hapus permanen promo "' + idP + '" dari D1?')) return;
+              fetch(API_D1_BASE + '/promo/hapus', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id_promo: idP })
+              }).then(function (r) { return r.json(); }).then(function (res) {
+                if (!res.ok) throw new Error(res.error || 'Gagal');
+                muatSubMenuAtur('promo');
+              }).catch(function (err) { toast('Gagal: ' + err.message); });
+            };
+          });
+        })
+        .catch(function (err) {
+          if (statusSubAtur) statusSubAtur.textContent = 'Gagal memuat promo: ' + err.message;
+        });
+    } else if (tabSubAturAktif === 'retur') {
+      fetch(API_D1_BASE + '/retur')
+        .then(function (r) { return r.json(); })
+        .then(function (json) {
+          if (!json.ok) throw new Error(json.error || 'Gagal memuat retur');
+          var rows = json.data || [];
+          cacheReturD1 = { header: rows, detail: json.detail || [] };
+          if (statusSubAtur) statusSubAtur.textContent = 'Menampilkan ' + rows.length + ' transaksi retur.';
+          if (!rows.length) {
+            isiSubAtur.innerHTML = '<p class="redup kecil">Belum ada data retur barang di D1.</p>';
+            return;
+          }
+          var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+            '<thead><tr style="border-bottom:2px solid #ccc;text-align:left">' +
+            '<th style="padding:6px">No. Retur</th><th style="padding:6px">Tanggal / Cabang</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
+            '</tr></thead><tbody>';
+          rows.forEach(function (h, idx) {
+            var no = h.id_retur || h.no_retur || h.nomor || ('RTR-' + (idx + 1));
+            var tgl = h.tanggal || h.dibuat_pada || h.waktu || '-';
+            var cab = h.id_cabang || h.cabang || '-';
+            var items = (cacheReturD1.detail || []).filter(function (d) {
+              return (d.id_retur && d.id_retur === h.id_retur) || (d.no_retur && d.no_retur === h.no_retur);
+            });
+            var listBrg = items.length ? items.map(function (it) {
+              return esc(it.nama_barang || it.id_barang) + ' (x' + (it.qty || it.jumlah || 0) + ')';
+            }).join(', ') : '<span class="redup">-</span>';
+            html += '<tr style="border-bottom:1px solid #eee">' +
+              '<td style="padding:6px"><b>' + esc(no) + '</b></td>' +
+              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + '</small></td>' +
+              '<td style="padding:6px">' + listBrg + '</td>' +
+              '<td style="padding:6px"><button type="button" class="tombol kecil" data-print-retur="' + idx + '">Print Ulang</button></td>' +
+            '</tr>';
+          });
+          html += '</tbody></table>';
+          isiSubAtur.innerHTML = html;
+
+          isiSubAtur.querySelectorAll('[data-print-retur]').forEach(function (btn) {
+            btn.onclick = function () {
+              var idx = Number(btn.getAttribute('data-print-retur'));
+              var h = cacheReturD1.header[idx];
+              if (!h) return;
+              var items = (cacheReturD1.detail || []).filter(function (d) {
+                return (d.id_retur && d.id_retur === h.id_retur) || (d.no_retur && d.no_retur === h.no_retur);
+              });
+              cetakNotaUlang('NOTA RETUR BARANG', h.id_retur || h.no_retur || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.keterangan || h.alasan || '', items);
+            };
+          });
+        })
+        .catch(function (err) {
+          if (statusSubAtur) statusSubAtur.textContent = 'Gagal memuat retur: ' + err.message;
+        });
+    } else if (tabSubAturAktif === 'masuk') {
+      fetch(API_D1_BASE + '/stok-masuk')
+        .then(function (r) { return r.json(); })
+        .then(function (json) {
+          if (!json.ok) throw new Error(json.error || 'Gagal memuat datang barang');
+          var rows = json.data || [];
+          cacheMasukD1 = { header: rows, detail: json.detail || [] };
+          if (statusSubAtur) statusSubAtur.textContent = 'Menampilkan ' + rows.length + ' transaksi datang barang.';
+          if (!rows.length) {
+            isiSubAtur.innerHTML = '<p class="redup kecil">Belum ada data datang barang di D1.</p>';
+            return;
+          }
+          var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+            '<thead><tr style="border-bottom:2px solid #ccc;text-align:left">' +
+            '<th style="padding:6px">No. Masuk</th><th style="padding:6px">Tanggal / Cabang</th><th style="padding:6px">Rincian Barang</th><th style="padding:6px">Aksi</th>' +
+            '</tr></thead><tbody>';
+          rows.forEach(function (h, idx) {
+            var no = h.id_masuk || h.id_stok_masuk || h.no_faktur || ('MSK-' + (idx + 1));
+            var tgl = h.tanggal || h.dibuat_pada || h.waktu || '-';
+            var cab = h.id_cabang || h.cabang || '-';
+            var items = (cacheMasukD1.detail || []).filter(function (d) {
+              return (d.id_masuk && d.id_masuk === h.id_masuk) || (d.id_stok_masuk && d.id_stok_masuk === h.id_stok_masuk);
+            });
+            var listBrg = items.length ? items.map(function (it) {
+              return esc(it.nama_barang || it.id_barang) + ' (x' + (it.qty || it.jumlah || 0) + ')';
+            }).join(', ') : '<span class="redup">-</span>';
+            html += '<tr style="border-bottom:1px solid #eee">' +
+              '<td style="padding:6px"><b>' + esc(no) + '</b></td>' +
+              '<td style="padding:6px">' + esc(tgl) + '<br><small>' + esc(cab) + '</small></td>' +
+              '<td style="padding:6px">' + listBrg + '</td>' +
+              '<td style="padding:6px"><button type="button" class="tombol kecil" data-print-masuk="' + idx + '">Print Ulang</button></td>' +
+            '</tr>';
+          });
+          html += '</tbody></table>';
+          isiSubAtur.innerHTML = html;
+
+          isiSubAtur.querySelectorAll('[data-print-masuk]').forEach(function (btn) {
+            btn.onclick = function () {
+              var idx = Number(btn.getAttribute('data-print-masuk'));
+              var h = cacheMasukD1.header[idx];
+              if (!h) return;
+              var items = (cacheMasukD1.detail || []).filter(function (d) {
+                return (d.id_masuk && d.id_masuk === h.id_masuk) || (d.id_stok_masuk && d.id_stok_masuk === h.id_stok_masuk);
+              });
+              cetakNotaUlang('BUKTI DATANG BARANG', h.id_masuk || h.id_stok_masuk || h.no_faktur || '-', h.tanggal || h.dibuat_pada || '-', h.id_cabang || '-', h.keterangan || h.catatan || '', items);
+            };
+          });
+        })
+        .catch(function (err) {
+          if (statusSubAtur) statusSubAtur.textContent = 'Gagal memuat datang barang: ' + err.message;
+        });
+    }
+  }
+
+  if (segSubMenuAtur) {
+    segSubMenuAtur.querySelectorAll('[data-sub]').forEach(function (btn) {
+      btn.onclick = function () {
+        segSubMenuAtur.querySelectorAll('[data-sub]').forEach(function (b) { b.classList.remove('utama'); });
+        btn.classList.add('utama');
+        muatSubMenuAtur(btn.getAttribute('data-sub'));
+      };
+    });
+    muatSubMenuAtur('promo');
+  }
+  if (btnMuatUlangSubAtur) {
+    btnMuatUlangSubAtur.onclick = function () { muatSubMenuAtur(tabSubAturAktif); };
+  }
   }
 
   // ---------- Mulai ----------
