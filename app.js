@@ -4518,6 +4518,7 @@ sel.value = cabangTransaksiAktif || '';
   if (btnMuatUlangSubAtur) {
     btnMuatUlangSubAtur.onclick = function () { muatSubMenuAtur(tabSubAturAktif); };
   }
+}
 
   // ---------- Mulai ----------
   function jalankanAplikasi(state) {
