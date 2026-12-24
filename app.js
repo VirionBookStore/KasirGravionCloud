@@ -935,59 +935,109 @@
     return kandidat[0];
   }
 
-  function hitungPotonganPromoItem(item, idCabang) {
-    var qty = Number(item.qty || 0);
-    var harga = Number(item.harga || 0);
-    if (item.is_retur || qty <= 0 || harga <= 0) return { diskon: 0, label: '' };
-    var p = cariPromoUntukItem(item, idCabang);
-    if (!p) return { diskon: 0, label: '' };
-
-    var minQty = Math.max(1, Number(p.min_qty || 1));
-    if (qty < minQty) return { diskon: 0, label: '' };
-
-    var tipe = String(p.tipe_promo || '');
-    var bruto = qty * harga;
-    var diskon = 0;
-    var label = '';
-
-    if (tipe === '1') {
-      // Tipe 1: Disc %
-      var persen = Math.min(100, Math.max(0, Number(p.besaran_promo || 0)));
-      diskon = Math.round(bruto * persen / 100);
-      label = 'Promo ' + (p.id_promo || '') + ' (-' + persen + '%)';
-    } else if (tipe === '2') {
-      // Tipe 2: Disc Nominal per pcs
-      var nom = Math.max(0, Number(p.besaran_promo || 0));
-      diskon = Math.min(bruto, Math.round(nom * qty));
-      label = 'Promo ' + (p.id_promo || '') + ' (-' + rp(nom) + '/pcs)';
-    } else if (tipe === '3') {
-      // Tipe 3: Bundling Kelipatan
-      var hargaBundle = Math.max(0, Number(p.harga_bundling || 0));
-      var paket = Math.floor(qty / minQty);
-      var sisa = qty % minQty;
-      var totalBundle = (paket * hargaBundle) + (sisa * harga);
-      diskon = Math.max(0, Math.round(bruto - totalBundle));
-      if (diskon > 0) {
-        label = 'Bundle ' + (p.id_promo || '') + ' (' + paket + ' paket)';
-      }
-    }
-    return { diskon: diskon, label: label };
-  }
-
   function terapkanPromoKeKeranjang() {
     var cab = (pengguna && (pengguna.peran === 'owner' || pengguna.peran === 'admin'))
       ? (cabangTransaksiAktif || pengguna.id_cabang || D.id_cabang_aktif || '')
       : ((pengguna && pengguna.id_cabang) || D.id_cabang_aktif || '');
+
+    // Reset label & diskon otomatis (jangan sentuh yang diedit manual oleh kasir)
     keranjang.forEach(function (item) {
-      if (item.is_retur || Number(item.qty || 0) <= 0) return;
-      // Jangan timpa jika kasir mengubah diskon secara manual di dialog edit item
-      if (item.diskon_manual) return;
-      var hasil = hitungPotonganPromoItem(item, cab);
-      item.diskon_item = hasil.diskon;
-      item.promo_label = hasil.label;
+      if (item.is_retur || Number(item.qty || 0) <= 0 || item.diskon_manual) return;
+      item.diskon_item = 0;
+      item.promo_label = '';
+    });
+
+    // 1. Kelompokkan item keranjang berdasarkan aturan promo yang sama (mix & match beda barang)
+    var grupPromo = {};
+    keranjang.forEach(function (item) {
+      if (item.is_retur || Number(item.qty || 0) <= 0 || item.diskon_manual) return;
+      var p = cariPromoUntukItem(item, cab);
+      if (!p) return;
+
+      var tipe = String(p.tipe_promo || '');
+      var minQty = Math.max(1, Number(p.min_qty || 1));
+      var nilai = tipe === '3' ? Number(p.harga_bundling || 0) : Number(p.besaran_promo || 0);
+      var key = [
+        String(p.id_cabang || 'SEMUA').toUpperCase(),
+        tipe,
+        minQty,
+        nilai
+      ].join('|');
+
+      if (!grupPromo[key]) {
+        grupPromo[key] = {
+          tipe: tipe,
+          minQty: minQty,
+          nilai: nilai,
+          totalQty: 0,
+          entries: []
+        };
+      }
+      var qty = Number(item.qty || 0);
+      grupPromo[key].totalQty += qty;
+      grupPromo[key].entries.push({ item: item, promo: p, qty: qty, harga: Number(item.harga || 0) });
+    });
+
+    // 2. Hitung potongan per grup berdasarkan TOTAL QTY (bisa beda barang)
+    Object.keys(grupPromo).forEach(function (key) {
+      var g = grupPromo[key];
+      if (g.totalQty < g.minQty) return; // Total qty grup belum mencapai syarat minimum
+
+      if (g.tipe === '1') {
+        // Tipe 1: Disc %
+        var persen = Math.min(100, Math.max(0, g.nilai));
+        g.entries.forEach(function (e) {
+          var bruto = e.qty * e.harga;
+          e.item.diskon_item = Math.round(bruto * persen / 100);
+          e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + persen + '%)';
+        });
+      } else if (g.tipe === '2') {
+        // Tipe 2: Disc Nominal per pcs
+        var nom = Math.max(0, g.nilai);
+        g.entries.forEach(function (e) {
+          var bruto = e.qty * e.harga;
+          e.item.diskon_item = Math.min(bruto, Math.round(nom * e.qty));
+          e.item.promo_label = 'Promo ' + (e.promo.id_promo || '') + ' (-' + rp(nom) + '/pcs)';
+        });
+      } else if (g.tipe === '3') {
+        // Tipe 3: Bundling Kelipatan (mix & match beda barang)
+        var paket = Math.floor(g.totalQty / g.minQty);
+        var jmlPcsDalamPaket = paket * g.minQty;
+        var hargaBundle = Math.max(0, g.nilai);
+
+        // Pecah jadi unit satuan agar bisa mengambil sejumlah paket yang paling akurat
+        var unitList = [];
+        g.entries.forEach(function (e) {
+          for (var i = 0; i < e.qty; i++) {
+            unitList.push({ entry: e, harga: e.harga });
+          }
+        });
+
+        var unitMasukBundle = unitList.slice(0, jmlPcsDalamPaket);
+        var brutoBundle = unitMasukBundle.reduce(function (s, u) { return s + u.harga; }, 0);
+        var totalHargaBundle = paket * hargaBundle;
+        var totalDiskonBundle = Math.max(0, Math.round(brutoBundle - totalHargaBundle));
+
+        if (totalDiskonBundle > 0 && brutoBundle > 0) {
+          var sisaDiskon = totalDiskonBundle;
+          var countMap = new Map();
+          unitMasukBundle.forEach(function (u) {
+            countMap.set(u.entry, (countMap.get(u.entry) || 0) + u.harga);
+          });
+          var entriesAktif = Array.from(countMap.keys());
+          entriesAktif.forEach(function (e, idx) {
+            var porsiBruto = countMap.get(e);
+            var pot = (idx === entriesAktif.length - 1)
+              ? sisaDiskon
+              : Math.min(sisaDiskon, Math.round(totalDiskonBundle * (porsiBruto / brutoBundle)));
+            sisaDiskon -= pot;
+            e.item.diskon_item = Math.min(e.qty * e.harga, pot);
+            e.item.promo_label = 'Bundle ' + (e.promo.id_promo || '') + ' (' + paket + ' paket)';
+          });
+        }
+      }
     });
   }
-
   function hitung() {
     terapkanPromoKeKeranjang();
     var totalBeli = 0, totalRetur = 0, totalReturBruto = 0, totalDiskonRetur = 0, totalDiskonItem = 0, adaRetur = false;
