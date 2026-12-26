@@ -608,6 +608,7 @@
           status.textContent = 'Login berhasil.';
         }
         return;
+        }
 
       // LOGIN PERTAMA / BELUM ADA SNAPSHOT: jika login menggunakan D1, langsung masuk
       if (String(auth.token || '').startsWith('d1_')) {
