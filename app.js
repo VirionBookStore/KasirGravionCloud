@@ -3504,10 +3504,11 @@ sel.value = cabangTransaksiAktif || '';
       list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
         btn.onclick = function () {
           var id = btn.getAttribute('data-reset-user');
-          var namaTarget = (u && u.nama) ? u.nama : 'pengguna ini';
-bukaModalResetPassword(namaTarget, function (pw) {
-  // pindahkan kode fetch(WORKER_D1_URL + '/users/reset-password', ...) ke dalam sini
-});
+          var tr = btn.closest('tr');
+          var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
+             bukaModalResetPassword(namaTarget, function (pw) {
+         // pindahkan kode fetch(WORKER_D1_URL + '/users/reset-password', ...) ke dalam sini
+      });
           fetch(WORKER_D1_URL + '/users/reset-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
