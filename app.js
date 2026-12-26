@@ -3506,9 +3506,7 @@ sel.value = cabangTransaksiAktif || '';
           var id = btn.getAttribute('data-reset-user');
           var tr = btn.closest('tr');
           var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
-             bukaModalResetPassword(namaTarget, function (pw) {
-         // pindahkan kode fetch(WORKER_D1_URL + '/users/reset-password', ...) ke dalam sini
-      });
+             bukaModalResetPassword(namaTarget, function (pwBaru) {
           fetch(WORKER_D1_URL + '/users/reset-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
