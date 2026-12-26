@@ -2758,14 +2758,14 @@ sel.value = cabangTransaksiAktif || '';
 
           // 2. Kirim ke GAS di latar belakang tanpa menahan layar user
           var uploadPromise = fotoDataBase64
-            ? KPGApi.call('uploadFotoBarang', {
-                token: tokenAktif(),
-                id_barang: baru ? '' : p.id,
-                fileName: fotoNamaFile || (nama + '.jpg'),
-                mimeType: fotoMime,
-                base64: fotoDataBase64
-              }).then(function (up) { return up.url || up.foto || ''; })
-            : Promise.resolve(inFotoUrl.value.trim());
+      ? KPGApi.call('uploadFotoBarang', {
+          token: tokenAktif(),
+          id_barang: baru ? '' : p.id,
+          fileName: fotoNamaFile || (nama + '.jpg'),
+          mimeType: fotoMime,
+          base64: fotoDataBase64
+        }).then(function (up) { return up.url || up.foto || ''; })
+      : Promise.resolve(inFotoUrl.value.trim());
 
           uploadPromise.then(function (fotoUrlFinal) {
             return KPGApi.call('saveBarang', {
