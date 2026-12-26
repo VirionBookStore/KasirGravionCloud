@@ -3501,12 +3501,13 @@ sel.value = cabangTransaksiAktif || '';
       });
 
       // Ikat tombol Reset password
-      list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
-        btn.onclick = function () {
-          var id = btn.getAttribute('data-reset-user');
-          var tr = btn.closest('tr');
-          var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
-             bukaModalResetPassword(namaTarget, function (pwBaru) {
+    list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute('data-reset-user');
+        var tr = btn.closest('tr');
+        var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
+
+        bukaModalResetPassword(namaTarget, function (pwBaru) {
           fetch(WORKER_D1_URL + '/users/reset-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3517,10 +3518,12 @@ sel.value = cabangTransaksiAktif || '';
               if (!res.ok) throw new Error(res.error || 'Gagal reset password');
               toast('Password berhasil direset.');
             })
-            .catch(function (err) { toast('Gagal: ' + err.message); });
-        };
-      });
-
+            .catch(function (err) {
+              toast(err.message || 'Gagal reset password.');
+            });
+        });
+      };
+    });
       // Ikat tombol Nonaktifkan / Aktifkan
       list.querySelectorAll('[data-disable-user]').forEach(function (btn) {
         btn.onclick = function () {
