@@ -555,7 +555,7 @@
           });
         })
       : Promise.reject(new Error('Perangkat sedang offline.'));
-    prosesLogin.then(function (auth) {
+    prosesLogin.then(async function (auth) {
       var user = normalisasiUser(auth.user);
       if (!user.id_cabang) user.id_cabang = D.id_cabang_aktif || '';
 
@@ -612,11 +612,25 @@
 
       // LOGIN PERTAMA / BELUM ADA SNAPSHOT: jika login menggunakan D1, langsung masuk
       if (String(auth.token || '').startsWith('d1_')) {
-        form.elements.password.value = '';
-        status.textContent = 'Login berhasil.';
-        masuk(user, auth.token);
-        return;
-      }
+  form.elements.password.value = '';
+  try {
+    if (typeof createOfflineCredential === 'function') {
+      await createOfflineCredential(password);
+    }
+  } catch (e) {
+    console.warn('Gagal buat kredensial offline:', e);
+  }
+  status.textContent = 'Login berhasil. Memuat data...';
+  masuk(user, auth.token);
+  if (!D.produk || D.produk.length === 0) {
+    try {
+      await muatBarangUntukCabang(user.id_cabang || '');
+    } catch (e) {
+      console.warn('Gagal memuat data awal D1:', e);
+    }
+  }
+  return;
+}
 
       var pull = D.serverInitialized
         ? KPGApi.call('syncPull', { token: auth.token, since: D.lastServerSync || '', id_cabang: user.peran === 'owner' ? '' : user.id_cabang })
@@ -980,12 +994,13 @@
       var tipe = String(p.tipe_promo || '');
       var minQty = Math.max(1, Number(p.min_qty || 1));
       var nilai = tipe === '3' ? Number(p.harga_bundling || 0) : Number(p.besaran_promo || 0);
-      var key = [
-        String(p.id_cabang || 'SEMUA').toUpperCase(),
-        tipe,
-        minQty,
-        nilai
-      ].join('|');
+    var key = [
+  String(p.id_promo || '').toUpperCase(),
+  String(p.id_cabang || 'SEMUA').toUpperCase(),
+  tipe,
+  minQty,
+  nilai
+].join('|');
 
       if (!grupPromo[key]) {
         grupPromo[key] = {
@@ -2771,10 +2786,23 @@ sel.value = cabangTransaksiAktif || '';
       if (String(tokenAktif() || '').startsWith('d1_')) {
         return fetch(WORKER_D1_URL + '/barang/save', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + tokenAktif()
+          },
           body: JSON.stringify({
-            id_barang: baru ? '' : p.id,
-            foto: fotoUrlFinal
+            id_barang: baru ? '' : (p.id || ''),
+            kode_barang: kodeBarang || '',
+            barcode: barcode || '',
+            nama_barang: nama || '',
+            kategori: kategori || '',
+            satuan: satuan || 'PCS',
+            id_supplier: idSupplier || '',
+            nama_supplier: namaSupplier || '',
+            harga_beli: Number(hargaBeli || 0),
+            harga_jual: Number(hargaJual || 0),
+            foto: fotoUrlFinal,
+            status: 'AKTIF'
           })
         })
           .then(function (r) { return r.json(); })
@@ -2847,7 +2875,6 @@ sel.value = cabangTransaksiAktif || '';
     dialog(isi(), ikat);
   }
 
-  // ---------- Riwayat ----------
   // ---------- Riwayat ----------
   var sedangTarikTrxServer = false;
   var kunciTarikTrxTerakhir = '';
@@ -3905,12 +3932,36 @@ sel.value = cabangTransaksiAktif || '';
         }
         h.disabled = true;
         var batalServer = (x.sync_status === 'TERSINKRON' && tokenAktif())
-          ? KPGApi.call('batalkanTransaksi', {
-              token: tokenAktif(),
-              client_id: x.cancel_client_id,
-              id_transaksi: x.id,
-              alasan: alasan
-            })
+          ? (function () {
+  var tkn = String(tokenAktif() || '');
+  if (tkn.startsWith('d1_')) {
+    return fetch(WORKER_D1_URL + '/transaksi/batal', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + tkn
+      },
+      body: JSON.stringify({
+        id_transaksi: x.id_transaksi || x.id,
+        client_id: x.cancel_client_id,
+        alasan: alasan || ''
+      })
+    }).then(function (r) {
+      return r.json().then(function (d) {
+        if (!r.ok || d.ok === false) {
+          throw new Error(d.error || 'Gagal membatalkan transaksi di D1');
+        }
+        return d;
+      });
+    });
+  }
+  return KPGApi.call('batalkanTransaksi', {
+    token: tkn,
+    id_transaksi: x.id_transaksi,
+    client_id: x.cancel_client_id,
+    alasan: alasan || ''
+  });
+})()
           : Promise.resolve();
         batalServer.then(function () {
           x.items.forEach(function (i) {
@@ -3955,7 +4006,11 @@ sel.value = cabangTransaksiAktif || '';
 
     var formUserOwner=$('#formUserOwner');
     if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
-    $('#btnBatalUserOwner').onclick=resetFormUserOwner;$('#btnRefreshUserOwner').onclick=muatDaftarUserOwner;
+    var btnBatalUserOwner = $('#btnBatalUserOwner');
+if (btnBatalUserOwner) btnBatalUserOwner.onclick = resetFormUserOwner;
+
+var btnRefreshUserOwner = $('#btnRefreshUserOwner');
+if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
     // Handler klik #daftarUserOwner lama (GAS) dinonaktifkan
     // karena sudah ditangani langsung oleh Cloudflare D1 di dalam muatDaftarUserOwner()
     var daftarUserOwnerEl = $('#daftarUserOwner');
@@ -4081,11 +4136,34 @@ sel.value = cabangTransaksiAktif || '';
       var token = tokenAktif();
       if (!token) return toast('Sesi online tidak ditemukan. Login online terlebih dahulu.');
       btnSyncManual.disabled = true;
-      toast('Menjalankan sinkronisasi manual...');
-      Promise.resolve(syncPending()).then(function () {
-        var cabangPull = (pengguna && pengguna.peran === 'owner') ? '' : (pengguna && pengguna.id_cabang || D.id_cabang_aktif || '');
-        return KPGApi.call('syncPull', { token: token, since: '', id_cabang: cabangPull });
-      })
+      if (String(token || '').startsWith('d1_')) {
+      toast('Menjalankan sinkronisasi dari D1...');
+      var cabangPullD1 = (pengguna && pengguna.peran === 'owner') ? '' : (pengguna && pengguna.id_cabang || '');
+      Promise.resolve(syncPending())
+        .then(function () {
+          return muatBarangUntukCabang(cabangPullD1);
+        })
+        .then(function () {
+          produkKasirCache = null;
+          katalogLastFetchAt = 0;
+          kunciTarikTrxTerakhir = '';
+          toast('Sinkronisasi D1 selesai.');
+          return simpan();
+        })
+        .catch(function (err) {
+          toast('Gagal sync D1: ' + (err && err.message ? err.message : err));
+        })
+        .finally(function () {
+          btnSyncManual.disabled = false;
+        });
+      return;
+    }
+
+    toast('Menjalankan sinkronisasi manual...');
+    Promise.resolve(syncPending()).then(function () {
+      var cabangPull = (pengguna && pengguna.peran === 'owner') ? '' : (pengguna && pengguna.id_cabang || '');
+      return KPGApi.call('syncPull', { token: token, since: '', id_cabang: cabangPull });
+    })
         .then(function (data) {
           terapkanSyncPull(data, pengguna);
           produkKasirCache = null;
