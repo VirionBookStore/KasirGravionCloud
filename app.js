@@ -2767,22 +2767,37 @@ sel.value = cabangTransaksiAktif || '';
         }).then(function (up) { return up.url || up.foto || ''; })
       : Promise.resolve(inFotoUrl.value.trim());
 
-          uploadPromise.then(function (fotoUrlFinal) {
-            return KPGApi.call('saveBarang', {
-              token: tokenAktif(),
-              id_barang: baru ? '' : p.id,
-              nama_barang: nama,
-              kategori: kategori,
-              barcode: barcode,
-              kode_barang: kodeBarang,
-              satuan: satuan,
-              id_supplier: idSupplier,
-              nama_supplier: namaSupplier,
-              harga_beli: hargaBeli,
-              harga_jual: hargaJual,
-              foto: fotoUrlFinal,
-              status: 'AKTIF'
-            });
+         uploadPromise.then(function (fotoUrlFinal) {
+      if (String(tokenAktif() || '').startsWith('d1_')) {
+        return fetch(WORKER_D1_URL + '/barang/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id_barang: baru ? '' : p.id,
+            foto: fotoUrlFinal
+          })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (!res.ok) throw new Error(res.error || 'Gagal simpan foto ke D1');
+            return res;
+          });
+      }
+      return KPGApi.call('saveBarang', {
+        token: tokenAktif(),
+        id_barang: baru ? '' : p.id,
+        nama_barang: nama,
+        kategori: kategori,
+        barcode: barcode,
+        kode_barang: kodeBarang,
+        satuan: satuan,
+        id_supplier: idSupplier,
+        nama_supplier: namaSupplier,
+        harga_beli: hargaBeli,
+        harga_jual: hargaJual,
+        foto: fotoUrlFinal,
+        status: 'AKTIF'
+      });
           }).then(function () {
             katalogLastFetchAt = 0;
             return muatKatalogServer(true);
