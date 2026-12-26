@@ -3369,6 +3369,58 @@ sel.value = cabangTransaksiAktif || '';
     );
   }
 
+  function bukaModalResetPassword(namaUser, onSimpan) {
+  var modal = $('#modalResetPassword');
+  var form = $('#formResetPasswordModal');
+  var input = $('#inputResetPwBaru');
+  var errBox = $('#resetPwError');
+  var sub = $('#resetPwSubjudul');
+  var btnToggle = $('#btnToggleResetPw');
+  var btnBatal = $('#btnBatalResetPw');
+
+  if (!modal) {
+    // Fallback jika HTML modal belum ditambahkan
+    var pw = prompt('Masukkan password baru untuk ' + (namaUser || 'user') + ' (minimal 6 karakter):');
+    if (pw === null) return;
+    if (pw.length < 6) return toast('Password minimal 6 karakter.');
+    onSimpan(pw);
+    return;
+  }
+
+  sub.textContent = 'Atur password baru untuk ' + (namaUser || 'pengguna ini') + ' (minimal 6 karakter).';
+  input.value = '';
+  input.type = 'password';
+  errBox.style.display = 'none';
+  errBox.textContent = '';
+  modal.style.display = 'flex';
+  setTimeout(function () { input.focus(); }, 50);
+
+  function tutup() {
+    modal.style.display = 'none';
+  }
+
+  btnToggle.onclick = function () {
+    input.type = input.type === 'password' ? 'text' : 'password';
+  };
+
+  btnBatal.onclick = tutup;
+  modal.onclick = function (e) {
+    if (e.target === modal) tutup();
+  };
+
+  form.onsubmit = function (e) {
+    e.preventDefault();
+    var pw = input.value.trim();
+    if (pw.length < 6) {
+      errBox.textContent = 'Password minimal 6 karakter.';
+      errBox.style.display = 'block';
+      return;
+    }
+    tutup();
+    onSimpan(pw);
+  };
+}
+
   function muatDaftarUserOwner() {
     var box = $('#statusUserOwner'), list = $('#daftarUserOwner');
     if (!box || !list || !isOwner()) return;
@@ -3452,9 +3504,10 @@ sel.value = cabangTransaksiAktif || '';
       list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
         btn.onclick = function () {
           var id = btn.getAttribute('data-reset-user');
-          var pwBaru = prompt('Masukkan password baru (minimal 6 karakter):');
-          if (!pwBaru) return;
-          if (pwBaru.length < 6) return toast('Password minimal 6 karakter.');
+          var namaTarget = (u && u.nama) ? u.nama : 'pengguna ini';
+bukaModalResetPassword(namaTarget, function (pw) {
+  // pindahkan kode fetch(WORKER_D1_URL + '/users/reset-password', ...) ke dalam sini
+});
           fetch(WORKER_D1_URL + '/users/reset-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
