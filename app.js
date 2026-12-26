@@ -540,9 +540,20 @@
     status.textContent = 'Memeriksa akun...';
     tombol.disabled = true;
 
-    // Jika sistem operasi menyatakan offline, lewati seluruh request autentikasi jaringan.
+    // Login utama menggunakan Cloudflare D1 (/login)
     var prosesLogin = navigator.onLine
-      ? KPGApi.login(username, password)
+      ? fetch(WORKER_D1_URL + '/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username, password: password })
+        }).then(function (res) {
+          return res.json().then(function (json) {
+            if (!res.ok || !json || json.ok === false) {
+              throw new Error((json && json.error) || 'Username atau password salah.');
+            }
+            return json;
+          });
+        })
       : Promise.reject(new Error('Perangkat sedang offline.'));
     prosesLogin.then(function (auth) {
       var user = normalisasiUser(auth.user);
