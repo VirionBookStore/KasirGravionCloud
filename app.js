@@ -2799,12 +2799,16 @@ sel.value = cabangTransaksiAktif || '';
         status: 'AKTIF'
       });
           }).then(function () {
-            katalogLastFetchAt = 0;
-            return muatKatalogServer(true);
-          }).then(function () {
-            if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) {
-              return muatBarangUntukCabang(cabangTransaksiAktif);
-            }
+      if (String(tokenAktif() || '').startsWith('d1_')) {
+        return;
+      }
+      katalogLastFetchAt = 0;
+      return muatKatalogServer(true);
+    }).then(function () {
+      if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) {
+        if (String(tokenAktif() || '').startsWith('d1_')) return;
+        return muatBarangUntukCabang(cabangTransaksiAktif);
+      }
           }).then(function () {
             toast('✓ Produk "' + nama + '" tersinkron dengan server.');
           }).catch(function (e) {
