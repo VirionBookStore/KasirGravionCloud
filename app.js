@@ -2686,7 +2686,7 @@ sel.value = cabangTransaksiAktif || '';
               var dataUrl = c.toDataURL('image/jpeg', 0.72);
               fotoDataBase64 = dataUrl.split(',')[1] || '';
               fotoMime = 'image/jpeg';
-              boxPreview.innerHTML = '<img src="' + dataUrl + '" alt="Pratinjau" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--garis)"> <span class="redup kecil">Siap diunggah ke Drive</span>';
+              boxPreview.innerHTML = '<img src="' + dataUrl + '" alt="Pratinjau" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--garis)"> <span class="redup kecil">' + (String(tokenAktif() || '').startsWith('d1_') ? 'Siap diunggah ke Cloudflare R2' : 'Siap diunggah ke Drive') + '</span>';
             };
             im.onerror = function () { toast('Berkas bukan gambar yang valid.'); };
             im.src = r.result;
@@ -2771,72 +2771,105 @@ sel.value = cabangTransaksiAktif || '';
           tutupDialog();
           toast('Produk disimpan, menyinkronkan ke server...');
 
-          // 2. Kirim ke GAS di latar belakang tanpa menahan layar user
+          // 2. Kirim ke server di latar belakang tanpa menahan layar user
+          var isD1Session = String(tokenAktif() || '').startsWith('d1_');
+          var fotoUrlTersimpan = '';
           var uploadPromise = fotoDataBase64
-      ? KPGApi.call('uploadFotoBarang', {
-          token: tokenAktif(),
-          id_barang: baru ? '' : p.id,
-          fileName: fotoNamaFile || (nama + '.jpg'),
-          mimeType: fotoMime,
-          base64: fotoDataBase64
-        }).then(function (up) { return up.url || up.foto || ''; })
-      : Promise.resolve(inFotoUrl.value.trim());
+            ? (isD1Session
+                ? fetch(WORKER_D1_URL + '/upload-foto', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Authorization': 'Bearer ' + tokenAktif()
+                    },
+                    body: JSON.stringify({
+                      id_barang: baru ? '' : (p.id || ''),
+                      fileName: fotoNamaFile || (nama + '.jpg'),
+                      mimeType: fotoMime,
+                      base64: fotoDataBase64
+                    })
+                  }).then(function (r) {
+                    return r.text().then(function (txt) {
+                      var res = null;
+                      try { res = JSON.parse(txt); } catch (e) {}
+                      if (!r.ok || !res || !res.ok || !(res.url || res.foto)) {
+                        throw new Error((res && res.error) || ('Gagal upload foto ke Cloudflare R2 (HTTP ' + r.status + ')'));
+                      }
+                      return res.url || res.foto;
+                    });
+                  })
+                : KPGApi.call('uploadFotoBarang', {
+                    token: tokenAktif(),
+                    id_barang: baru ? '' : p.id,
+                    fileName: fotoNamaFile || (nama + '.jpg'),
+                    mimeType: fotoMime,
+                    base64: fotoDataBase64
+                  }).then(function (up) { return up.url || up.foto || ''; }))
+            : Promise.resolve(inFotoUrl.value.trim());
 
-         uploadPromise.then(function (fotoUrlFinal) {
-      if (String(tokenAktif() || '').startsWith('d1_')) {
-        return fetch(WORKER_D1_URL + '/barang/save', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + tokenAktif()
-          },
-          body: JSON.stringify({
-            id_barang: baru ? '' : (p.id || ''),
-            kode_barang: kodeBarang || '',
-            barcode: barcode || '',
-            nama_barang: nama || '',
-            kategori: kategori || '',
-            satuan: satuan || 'PCS',
-            id_supplier: idSupplier || '',
-            nama_supplier: namaSupplier || '',
-            harga_beli: Number(hargaBeli || 0),
-            harga_jual: Number(hargaJual || 0),
-            foto: fotoUrlFinal,
-            status: 'AKTIF'
-          })
-        })
-          .then(function (r) { return r.json(); })
-          .then(function (res) {
-            if (!res.ok) throw new Error(res.error || 'Gagal simpan foto ke D1');
-            return res;
-          });
-      }
-      return KPGApi.call('saveBarang', {
-        token: tokenAktif(),
-        id_barang: baru ? '' : p.id,
-        nama_barang: nama,
-        kategori: kategori,
-        barcode: barcode,
-        kode_barang: kodeBarang,
-        satuan: satuan,
-        id_supplier: idSupplier,
-        nama_supplier: namaSupplier,
-        harga_beli: hargaBeli,
-        harga_jual: hargaJual,
-        foto: fotoUrlFinal,
-        status: 'AKTIF'
-      });
+          uploadPromise.then(function (fotoUrlFinal) {
+            fotoUrlTersimpan = fotoUrlFinal || '';
+            if (isD1Session) {
+              return fetch(WORKER_D1_URL + '/barang/save', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ' + tokenAktif()
+                },
+                body: JSON.stringify({
+                  id_barang: baru ? '' : (p.id || ''),
+                  kode_barang: kodeBarang || '',
+                  barcode: barcode || '',
+                  nama_barang: nama || '',
+                  kategori: kategori || '',
+                  satuan: satuan || 'PCS',
+                  id_supplier: idSupplier || '',
+                  nama_supplier: namaSupplier || '',
+                  harga_beli: Number(hargaBeli || 0),
+                  harga_jual: Number(hargaJual || 0),
+                  foto: fotoUrlFinal,
+                  status: 'AKTIF'
+                })
+              })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                  if (!res.ok) throw new Error(res.error || 'Gagal simpan foto ke D1');
+                  return res;
+                });
+            }
+            return KPGApi.call('saveBarang', {
+              token: tokenAktif(),
+              id_barang: baru ? '' : p.id,
+              nama_barang: nama,
+              kategori: kategori,
+              barcode: barcode,
+              kode_barang: kodeBarang,
+              satuan: satuan,
+              id_supplier: idSupplier,
+              nama_supplier: namaSupplier,
+              harga_beli: hargaBeli,
+              harga_jual: hargaJual,
+              foto: fotoUrlFinal,
+              status: 'AKTIF'
+            });
           }).then(function () {
-      if (String(tokenAktif() || '').startsWith('d1_')) {
-        return;
-      }
-      katalogLastFetchAt = 0;
-      return muatKatalogServer(true);
-    }).then(function () {
-      if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) {
-        if (String(tokenAktif() || '').startsWith('d1_')) return;
-        return muatBarangUntukCabang(cabangTransaksiAktif);
-      }
+            if (isD1Session) {
+              if (fotoUrlTersimpan) {
+                itemLokal.foto = fotoUrlTersimpan;
+                rowKatalog.foto = fotoUrlTersimpan;
+                produkKasirCache = null;
+                simpan();
+                renderKelola();
+              }
+              return;
+            }
+            katalogLastFetchAt = 0;
+            return muatKatalogServer(true);
+          }).then(function () {
+            if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) {
+              if (isD1Session) return;
+              return muatBarangUntukCabang(cabangTransaksiAktif);
+            }
           }).then(function () {
             toast('✓ Produk "' + nama + '" tersinkron dengan server.');
           }).catch(function (e) {
