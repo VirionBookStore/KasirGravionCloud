@@ -2720,9 +2720,61 @@ sel.value = cabangTransaksiAktif || '';
 
         if (!baru) $('#fHapus', f).onclick = function () {
           if (!confirm('Tandai produk ' + p.nama + ' sebagai terhapus dari master?')) return;
-          KPGApi.call('saveBarang', { token: tokenAktif(), id_barang: p.id, nama_barang: p.nama, kategori: p.kategori, barcode: p.barcode || '', kode_barang: p.kode_barang || '', satuan: p.satuan || 'pcs', harga_beli: p.harga_beli || 0, harga_jual: harga, id_supplier: p.id_supplier || '', nama_supplier: p.nama_supplier || '', foto: p.foto || '', status: 'HAPUS' })
-            .then(function () { tutupDialog(); return muatKatalogServer(true); }).then(function () { if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) return muatBarangUntukCabang(cabangTransaksiAktif); }).then(function () { toast('Produk dihapus dari master server.'); })
-            .catch(function (e) { toast('Gagal menghapus: ' + e.message); });
+          var isD1Del = String(tokenAktif() || '').startsWith('d1_');
+          var hapusPromise = isD1Del
+            ? fetch(WORKER_D1_URL + '/barang/save', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ' + tokenAktif()
+                },
+                body: JSON.stringify({
+                  id_barang: p.id,
+                  kode_barang: p.kode_barang || '',
+                  barcode: p.barcode || '',
+                  nama_barang: p.nama || '',
+                  kategori: p.kategori || '',
+                  satuan: p.satuan || 'pcs',
+                  id_supplier: p.id_supplier || '',
+                  nama_supplier: p.nama_supplier || '',
+                  harga_beli: Number(p.harga_beli || 0),
+                  harga_jual: Number(harga || 0),
+                  foto: p.foto || '',
+                  status: 'HAPUS'
+                })
+              }).then(function (r) {
+                return r.text().then(function (txt) {
+                  var res = null;
+                  try { res = JSON.parse(txt); } catch (e) {}
+                  if (!r.ok || !res || !res.ok) {
+                    throw new Error((res && res.error) || ('Gagal menghapus produk di D1 (HTTP ' + r.status + ')'));
+                  }
+                  return res;
+                });
+              })
+            : KPGApi.call('saveBarang', { token: tokenAktif(), id_barang: p.id, nama_barang: p.nama, kategori: p.kategori, barcode: p.barcode || '', kode_barang: p.kode_barang || '', satuan: p.satuan || 'pcs', harga_beli: p.harga_beli || 0, harga_jual: harga, id_supplier: p.id_supplier || '', nama_supplier: p.nama_supplier || '', foto: p.foto || '', status: 'HAPUS' });
+
+          hapusPromise
+            .then(function () {
+              if (isD1Del) {
+                D.produk = D.produk.filter(function (x) { return String(x.id) !== String(p.id); });
+                dataKatalogServer = dataKatalogServer.filter(function (x) { return String(x.id_barang || x.id) !== String(p.id); });
+                produkKasirCache = null;
+                sumberProdukPOS = null;
+                simpan();
+                renderKelola();
+              }
+              tutupDialog();
+              katalogLastFetchAt = 0;
+              return muatKatalogServer(true);
+            })
+            .then(function () {
+              if (!isD1Del && pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) {
+                return muatBarangUntukCabang(cabangTransaksiAktif);
+              }
+            })
+            .then(function () { toast('Produk dihapus dari master server.'); })
+            .catch(function (e) { toast('Gagal menghapus: ' + (e && e.message ? e.message : e)); });
         };
 
         $('#fSimpan', f).onclick = function () {
@@ -2908,6 +2960,9 @@ sel.value = cabangTransaksiAktif || '';
       });
   }
   function aturStokCabang(p) {
+    if (String(tokenAktif() || '').startsWith('d1_')) {
+      return toast('⚠ Edit stok cabang langsung belum tersedia di API Cloudflare D1. Gunakan menu Stok Masuk atau Tambah Stock Cabang (Excel) di Atur.');
+    }
     var idCabangStok = String(p.id_cabang || cabangKatalogAktif || '');
     if (!idCabangStok) return toast('Pilih cabang tertentu sebelum mengatur stok.');
     var stok = prompt('Masukkan jumlah stok akhir untuk ' + p.nama + ' di cabang ' + idCabangStok + ':', String(p.stok));
@@ -3881,7 +3936,7 @@ sel.value = cabangTransaksiAktif || '';
     document.addEventListener('click', function (e) { var n = e.target.closest('.nav'); if (n) buka(n.dataset.hal); });
     $('#btnKeluar').onclick = function () {
       var token = null; try { token = localStorage.getItem('kpg-token'); } catch (er) {}
-      if (token) KPGApi.call('logout', { token: token }).catch(function () {});
+      if (token && !String(token).startsWith('d1_')) KPGApi.call('logout', { token: token }).catch(function () {});
       pengguna = null; keranjang = [];
       try { localStorage.removeItem('kasir-sesi'); localStorage.removeItem('kpg-token'); localStorage.removeItem('kpg-user'); } catch (er) {}
       tampilMasuk();
@@ -4067,7 +4122,7 @@ sel.value = cabangTransaksiAktif || '';
     };
 
     var formUserOwner=$('#formUserOwner');
-    if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
+    if(formUserOwner)formUserOwner.onsubmit=function(e){e.preventDefault();if(!isOwner())return toast('Akses khusus Owner.');if(String(tokenAktif()||'').startsWith('d1_'))return toast('Gunakan tombol Tambah/Edit Pengguna Cloudflare D1.');var f=e.target,p={token:tokenAktif(),id_user:f.elements.id_user.value,nama:f.elements.nama.value.trim(),username:f.elements.username.value.trim().toLowerCase(),password:f.elements.password.value,peran:f.elements.peran.value,id_cabang:(f.elements.id_cabang_multi.selectedOptions[0]||{}).value||'',id_cabang_multi:Array.from(f.elements.id_cabang_multi.selectedOptions).map(function(o){return o.value;}),status:f.elements.status.value};if(!p.id_user&&!p.password)return toast('Password wajib minimal 6 karakter.');KPGApi.call('saveUser',p).then(function(r){toast(r.message||'Pengguna disimpan.');resetFormUserOwner();muatDaftarUserOwner();}).catch(function(err){toast('Gagal menyimpan: '+err.message);});};
     var btnBatalUserOwner = $('#btnBatalUserOwner');
 if (btnBatalUserOwner) btnBatalUserOwner.onclick = resetFormUserOwner;
 
@@ -4106,6 +4161,10 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
   var btnAudit = $('#btnAuditIntegritas');
   if (btnAudit) btnAudit.onclick = function () {
     var box = $('#hasilAuditOwner');
+    if (String(tokenAktif() || '').startsWith('d1_')) {
+      box.textContent = 'Audit integritas jurnal ini khusus backend Google Sheets (GAS) lama dan belum tersedia di Cloudflare D1.';
+      return toast('Fitur khusus backend GAS lama.');
+    }
     box.textContent = 'Memeriksa integritas stok & jurnal di server...';
     btnAudit.disabled = true;
     KPGApi.call('auditIntegritas', { token: tokenAktif() }).then(function (res) {
@@ -4127,6 +4186,10 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
     var btnRecover = $('#btnRecoverPending');
     if (btnRecover) btnRecover.onclick = function () {
       var box = $('#hasilAuditOwner');
+      if (String(tokenAktif() || '').startsWith('d1_')) {
+        box.textContent = 'Pemulihan jurnal ini khusus backend Google Sheets (GAS) lama dan belum tersedia di Cloudflare D1.';
+        return toast('Fitur khusus backend GAS lama.');
+      }
       box.textContent = 'Memulihkan jurnal tertunda...';
       btnRecover.disabled = true;
       KPGApi.call('recoverPending', { token: tokenAktif() }).then(function (res) {
@@ -4139,8 +4202,12 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
 
     var btnBaseline = $('#btnSetBaseline');
   if (btnBaseline) btnBaseline.onclick = function () {
-    if (!confirm('Set Baseline Stok akan mengunci saldo stok saat ini sebagai titik awal audit. Lanjutkan?')) return;
     var box = $('#hasilAuditOwner');
+    if (String(tokenAktif() || '').startsWith('d1_')) {
+      box.textContent = 'Set baseline stok ini khusus backend Google Sheets (GAS) lama dan belum tersedia di Cloudflare D1.';
+      return toast('Fitur khusus backend GAS lama.');
+    }
+    if (!confirm('Set Baseline Stok akan mengunci saldo stok saat ini sebagai titik awal audit. Lanjutkan?')) return;
     box.textContent = 'Mengunci baseline stok...';
     btnBaseline.disabled = true;
     KPGApi.call('setStokBaseline', { token: tokenAktif() }).then(function (res) {
@@ -4179,6 +4246,10 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
     var btnBackupServer = $('#btnBackupServer');
     if (btnBackupServer) btnBackupServer.onclick = function () {
       var box = $('#hasilAuditOwner');
+      if (String(tokenAktif() || '').startsWith('d1_')) {
+        box.textContent = 'Backup snapshot Drive ini khusus backend Google Sheets (GAS) lama. Untuk Cloudflare D1 gunakan Export Excel atau Backup Lokal JSON.';
+        return toast('Fitur khusus backend GAS lama.');
+      }
       box.textContent = 'Membuat backup snapshot database di Google Drive server...';
       btnBackupServer.disabled = true;
       KPGApi.call('backupDataSnapshot', { token: tokenAktif(), catatan: 'Backup manual dari UI Owner' })
@@ -4938,8 +5009,8 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
       // 1. Langsung tampilkan aplikasi seketika dari data lokal (tanpa layar putih)
       masuk(cachedUser, token);
 
-      // 2. Jalankan syncPull di latar belakang jika online
-      if (navigator.onLine) {
+      // 2. Jalankan syncPull GAS di latar belakang hanya untuk sesi lama (non-D1)
+      if (navigator.onLine && !String(token || '').startsWith('d1_')) {
         KPGApi.call('syncPull', { token: token, since: D.lastServerSync || '', id_cabang: cachedUser.peran === 'owner' ? '' : cachedUser.id_cabang })
           .then(function (data) {
             terapkanSyncPull(data, cachedUser);
