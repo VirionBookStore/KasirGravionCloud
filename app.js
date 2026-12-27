@@ -300,7 +300,7 @@
       t.textContent=msg;t.classList.add('tampil');
       clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove('tampil');},3500);return;
     }
-    var t=$('#toast');t.textContent=msg;t.classList.add('tampil');clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove('tampil');},2200);
+    var t=$('#toast');t.textContent=msg;t.classList.add('tampil');clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove('tampil');},/[⚠]|gagal/i.test(String(msg||''))?4000:2200);
   }
   function unduh(nama, isi, tipe) {
     var a = document.createElement('a');
@@ -2873,7 +2873,12 @@ sel.value = cabangTransaksiAktif || '';
           }).then(function () {
             toast('✓ Produk "' + nama + '" tersinkron dengan server.');
           }).catch(function (e) {
-            toast('⚠ Gagal sinkron produk "' + nama + '" ke server: ' + e.message);
+            var errMsg = (e && e.message) ? e.message : String(e || '');
+            if (!isD1Session && /sesi berakhir|sesi tidak ditemukan|sesi telah mencapai batas|sesi perangkat telah dicabut/i.test(errMsg)) {
+              toast('⚠ Sesi login lama sudah berakhir. Silakan Keluar lalu Login ulang untuk aktifkan Cloudflare D1 & R2.');
+            } else {
+              toast('⚠ Gagal sinkron produk "' + nama + '" ke server: ' + errMsg);
+            }
           });
         };
       });

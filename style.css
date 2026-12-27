@@ -336,8 +336,8 @@ dialog:has(.bayar){width:min(820px,calc(100% - 24px))}
 .qris img{width:200px;height:200px}
 .qris p{color:#4b5563}
 
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--teks);color:var(--kartu);padding:12px 20px;border-radius:999px;font-weight:700;transition:transform .35s var(--pegas);z-index:9999;max-width:min(90%,520px);text-align:center;white-space:normal;box-shadow:var(--bayang-tinggi)}
-.toast.tampil{transform:translate(-50%,0)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,calc(100% + 48px));opacity:0;visibility:hidden;pointer-events:none;background:var(--teks);color:var(--kartu);padding:12px 18px;border-radius:14px;font-weight:600;font-size:14px;line-height:1.4;transition:transform .3s var(--pegas),opacity .25s ease,visibility .25s ease;z-index:9999;width:max-content;max-width:min(calc(100vw - 32px),480px);text-align:center;white-space:normal;word-break:break-word;box-shadow:var(--bayang-tinggi)}
+.toast.tampil{transform:translate(-50%,0);opacity:1;visibility:visible;pointer-events:auto}
 
 .bawah{display:none}
 .struk{display:none}
@@ -361,6 +361,7 @@ dialog:has(.bayar){width:min(820px,calc(100% - 24px))}
   .masuk-ilus{grid-template-columns:repeat(6,1fr);max-width:none;gap:8px;margin:0}
   .masuk-ilus .thumb{border-radius:14px}
   .masuk-slogan{font-size:20px}
+  .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
 }
 @media (max-width:760px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto}
