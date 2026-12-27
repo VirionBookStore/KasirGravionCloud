@@ -2,12 +2,12 @@
 - Cache hanya aset same-origin. Request GAS/JSONP tidak pernah disimpan,
 - karena URL callback berubah pada setiap permintaan.
  */
-var CACHE = 'kasir-Gravion-v89';
+var CACHE = 'kasir-Gravion-v90';
 var BERKAS = [
   './',
   './index.html',
-  './style.css?v=branch-instant-ui-6',
-  './app.js?v=d1-r2-upload-1',
+  './style.css?v=toast-fix-1',
+  './app.js?v=d1-r2-upload-2',
   './storage.js',
   './api.js?v=fast-online-login-1',
   './manifest.webmanifest',
@@ -32,7 +32,7 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys()
       .then(function (ks) {
-        return Promise.all(ks.filter(function (k) { return k.indexOf('kasir-umkm-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+        return Promise.all(ks.filter(function (k) { return (k.indexOf('kasir-umkm-') === 0 || k.indexOf('kasir-Gravion-') === 0) && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
       })
       .then(function () { return self.clients.claim(); })
   );
