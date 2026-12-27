@@ -540,20 +540,43 @@
     status.textContent = 'Memeriksa akun...';
     tombol.disabled = true;
 
-    // Login utama menggunakan Cloudflare D1 (/login)
+    // Login utama menggunakan Cloudflare D1 (/login) dengan timeout agar tidak menggantung
     var prosesLogin = navigator.onLine
-      ? fetch(WORKER_D1_URL + '/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username, password: password })
-        }).then(function (res) {
-          return res.json().then(function (json) {
-            if (!res.ok || !json || json.ok === false) {
-              throw new Error((json && json.error) || 'Username atau password salah.');
-            }
-            return json;
-          });
-        })
+      ? (function () {
+          var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var timedOut = false;
+          var timer = setTimeout(function () {
+            timedOut = true;
+            if (controller) { try { controller.abort(); } catch (err) {} }
+          }, 12000);
+          var opts = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: username, password: password })
+          };
+          if (controller) opts.signal = controller.signal;
+          return fetch(WORKER_D1_URL + '/login', opts)
+            .then(function (res) {
+              clearTimeout(timer);
+              return res.text().then(function (txt) {
+                var json = null;
+                try { json = JSON.parse(txt); } catch (err) {}
+                if (!res.ok || !json || json.ok === false) {
+                  var eAuth = new Error((json && json.error) || (res.status >= 500 ? 'Server login sedang bermasalah (HTTP ' + res.status + ').' : 'Username atau password salah.'));
+                  if (res.status === 400 || res.status === 401 || res.status === 403) eAuth.isAuthResponse = true;
+                  throw eAuth;
+                }
+                return json;
+              });
+            })
+            .catch(function (err) {
+              clearTimeout(timer);
+              if (timedOut || (err && err.name === 'AbortError')) {
+                throw new Error('Server login tidak merespons dalam 12 detik. Periksa koneksi lalu coba lagi.');
+              }
+              throw err;
+            });
+        })()
       : Promise.reject(new Error('Perangkat sedang offline.'));
     prosesLogin.then(async function (auth) {
       var user = normalisasiUser(auth.user);
@@ -660,6 +683,7 @@
         });
       });
     }).catch(function (onlineError) {
+      if (onlineError && onlineError.isAuthResponse) throw onlineError;
       // Kredensial lokal hanya digunakan jika server benar-benar tidak dapat dijangkau.
       return (navigator.onLine ? KPGApi.ping() : Promise.reject(new Error('Perangkat sedang offline.'))).then(function () {
         throw onlineError;
