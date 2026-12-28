@@ -3588,11 +3588,11 @@ sel.value = cabangTransaksiAktif || '';
     var box = $('#statusUserOwner'), list = $('#daftarUserOwner');
     if (!box || !list || !isOwner()) return;
 
-    // Sembunyikan form lama di halaman Atur agar langsung tampil daftar user
+    // Sembunyikan form lama; pengelolaan akun dilakukan melalui D1.
     var formLama = $('#formUserOwner') || (document.querySelector('#namaUserOwner') && document.querySelector('#namaUserOwner').closest('form'));
     if (formLama) formLama.style.display = 'none';
 
-    // Pastikan tombol "+ Tambah baru" & "Muat ulang" ada di atas daftar user
+    // Tombol aksi dibuat sekali dan tetap tersedia saat daftar dimuat ulang.
     var barId = 'barAksiUserOwner';
     var bar = document.getElementById(barId);
     if (!bar) {
@@ -3607,29 +3607,104 @@ sel.value = cabangTransaksiAktif || '';
       bar.querySelector('#btnMuatUlangUserD1').onclick = function () { muatDaftarUserOwner(); };
     }
 
-    box.textContent = 'Memuat daftar pengguna dan cabang dari Cloudflare D1...';
+    box.textContent = 'Memuat daftar pengguna dari Cloudflare D1...';
+    list.innerHTML = '<p class="redup kecil">Mengambil data pengguna...</p>';
 
-    Promise.all([
-      fetch(WORKER_D1_URL + '/users').then(function (r) { return r.json(); }).catch(function (err) { return { _err: err }; }),
-      fetch(WORKER_D1_URL + '/cabang').then(function (r) { return r.json(); }).catch(function (err) { return { _err: err }; })
-    ]).then(function (hasil) {
-      var resUser = hasil[0];
-      var resCabang = hasil[1];
+    // Jangan biarkan kegagalan endpoint cabang menahan daftar pengguna.
+    function ambilJson(url, opsi, batasMs) {
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer;
+      var batas = new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+          if (controller) { try { controller.abort(); } catch (e) {} }
+          reject(new Error('Waktu tunggu habis (' + Math.ceil(batasMs / 1000) + ' detik).'));
+        }, batasMs);
+      });
+      var opt = Object.assign({}, opsi || {});
+      if (controller) opt.signal = controller.signal;
+      return Promise.race([
+        fetch(url, opt).then(function (r) {
+          return r.text().then(function (teks) {
+            var json;
+            try { json = teks ? JSON.parse(teks) : {}; }
+            catch (e) { throw new Error('Respons server bukan JSON yang valid (HTTP ' + r.status + ').'); }
+            if (!r.ok) throw new Error((json && (json.error || json.message)) || ('HTTP ' + r.status));
+            return json;
+          });
+        }),
+        batas
+      ]).then(function (hasil) {
+        clearTimeout(timer);
+        return hasil;
+      }, function (err) {
+        clearTimeout(timer);
+        throw err;
+      });
+    }
 
-      if (resCabang && resCabang.ok && Array.isArray(resCabang.data) && resCabang.data.length) {
-        D.cabang = resCabang.data;
+    function ambilArrayPengguna(res) {
+      if (Array.isArray(res)) return res;
+      if (!res || typeof res !== 'object') return null;
+      var kandidat = [res.users, res.data, res.items, res.results, res.rows, res.pengguna];
+      for (var i = 0; i < kandidat.length; i++) {
+        if (Array.isArray(kandidat[i])) return kandidat[i];
+        if (kandidat[i] && typeof kandidat[i] === 'object') {
+          var dalam = kandidat[i];
+          var nested = [dalam.users, dalam.items, dalam.results, dalam.rows, dalam.pengguna];
+          for (var j = 0; j < nested.length; j++) if (Array.isArray(nested[j])) return nested[j];
+        }
+      }
+      if (res.result && typeof res.result === 'object') return ambilArrayPengguna(res.result);
+      return null;
+    }
+
+    function normalisasiPengguna(u) {
+      u = u || {};
+      var id = u.id_user != null ? u.id_user :
+        (u.user_id != null ? u.user_id : (u.id != null ? u.id : (u.uid != null ? u.uid : '')));
+      var status = u.status;
+      if (status == null) {
+        if (u.is_active != null) status = u.is_active ? 'AKTIF' : 'NONAKTIF';
+        else if (u.aktif != null) status = u.aktif ? 'AKTIF' : 'NONAKTIF';
+        else status = 'AKTIF';
+      }
+      if (status === true || status === 1 || String(status).toLowerCase() === 'true' || String(status) === '1') status = 'AKTIF';
+      if (status === false || status === 0 || String(status).toLowerCase() === 'false' || String(status) === '0') status = 'NONAKTIF';
+      return Object.assign({}, u, {
+        id_user: String(id),
+        nama: u.nama || u.name || u.full_name || '',
+        username: u.username || u.email || u.user_name || '',
+        peran: u.peran || u.role || u.level || '-',
+        id_cabang: u.id_cabang != null ? u.id_cabang : (u.branch_id != null ? u.branch_id : ''),
+        status: String(status || 'AKTIF').toUpperCase()
+      });
+    }
+
+    // Muat cabang secara terpisah. Jika gagal, data pengguna tetap dapat ditampilkan.
+    ambilJson(WORKER_D1_URL + '/cabang', { method: 'GET' }, 10000).then(function (resCabang) {
+      var daftar = Array.isArray(resCabang) ? resCabang : (resCabang && (resCabang.data || resCabang.cabang));
+      if (Array.isArray(daftar) && daftar.length) {
+        D.cabang = daftar;
         simpan();
       }
+    }).catch(function (err) {
+      console.warn('[UserOwner] Gagal memuat cabang D1:', err.message);
+    });
 
-      if (!resUser || resUser._err || resUser.ok === false) {
-        var msg = (resUser && resUser._err && resUser._err.message) || (resUser && resUser.error) || 'Gagal menghubungi D1';
-        box.textContent = 'Gagal memuat pengguna dari D1: ' + msg;
-        list.innerHTML = '';
-        return;
+    // Endpoint pengguna tidak menunggu endpoint cabang.
+    ambilJson(WORKER_D1_URL + '/users', { method: 'GET' }, 12000).then(function (resUser) {
+      if (!resUser || resUser.ok === false || resUser.success === false || resUser.error) {
+        throw new Error((resUser && (resUser.error || resUser.message)) || 'Respons server pengguna tidak berhasil.');
       }
 
-      userOwnerCache = Array.isArray(resUser.users) ? resUser.users
-        : (Array.isArray(resUser.data) ? resUser.data : []);
+      var daftarUser = ambilArrayPengguna(resUser);
+      if (daftarUser === null) {
+        throw new Error('Format data dari endpoint /users tidak dikenali. Periksa respons Worker D1.');
+      }
+
+      userOwnerCache = daftarUser.map(normalisasiPengguna).filter(function (u) {
+        return !!(u.id_user || u.username || u.nama);
+      });
 
       if (!userOwnerCache.length) {
         box.textContent = 'Belum ada pengguna di D1 (0).';
@@ -3640,21 +3715,21 @@ sel.value = cabangTransaksiAktif || '';
       list.innerHTML = '<div class="tabel-bungkus"><table><thead><tr><th>Nama</th><th>Username</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' +
         userOwnerCache.map(function (u) {
           var aktif = String(u.status || '').toUpperCase() === 'AKTIF';
+          var idAman = esc(u.id_user);
           return '<tr>' +
-            '<td>' + esc(u.nama) + '</td>' +
-            '<td>' + esc(u.username) + '</td>' +
-            '<td>' + esc(u.peran || u.role || '-') + '</td>' +
+            '<td>' + esc(u.nama || '-') + '</td>' +
+            '<td>' + esc(u.username || '-') + '</td>' +
+            '<td>' + esc(u.peran || '-') + '</td>' +
             '<td>' + esc(u.id_cabang || '-') + '</td>' +
             '<td>' + esc(u.status || '-') + '</td>' +
             '<td style="white-space:nowrap">' +
-              '<button type="button" class="tombol" data-edit-user="' + esc(u.id_user) + '">Edit</button> ' +
-              '<button type="button" class="tombol" data-reset-user="' + esc(u.id_user) + '">Reset password</button> ' +
-              '<button type="button" class="tombol bahaya" data-disable-user="' + esc(u.id_user) + '">' + (aktif ? 'Nonaktifkan' : 'Aktifkan') + '</button>' +
+              (u.id_user ? '<button type="button" class="tombol" data-edit-user="' + idAman + '">Edit</button> ' +
+              '<button type="button" class="tombol" data-reset-user="' + idAman + '">Reset password</button> ' +
+              '<button type="button" class="tombol bahaya" data-disable-user="' + idAman + '">' + (aktif ? 'Nonaktifkan' : 'Aktifkan') + '</button>' : '<span class="redup kecil">ID pengguna tidak tersedia</span>') +
             '</td></tr>';
         }).join('') +
         '</tbody></table></div>';
 
-      // Ikat tombol Edit
       list.querySelectorAll('[data-edit-user]').forEach(function (btn) {
         btn.onclick = function () {
           var id = btn.getAttribute('data-edit-user');
@@ -3663,53 +3738,49 @@ sel.value = cabangTransaksiAktif || '';
         };
       });
 
-      // Ikat tombol Reset password
-    list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
-      btn.onclick = function () {
-        var id = btn.getAttribute('data-reset-user');
-        var tr = btn.closest('tr');
-        var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
-
-        bukaModalResetPassword(namaTarget, function (pwBaru) {
-          fetch(WORKER_D1_URL + '/users/reset-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id_user: id, password: pwBaru })
-          })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.error || 'Gagal reset password');
+      list.querySelectorAll('[data-reset-user]').forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute('data-reset-user');
+          var tr = btn.closest('tr');
+          var namaTarget = tr && tr.cells[0] ? tr.cells[0].textContent.trim() : 'pengguna ini';
+          bukaModalResetPassword(namaTarget, function (pwBaru) {
+            ambilJson(WORKER_D1_URL + '/users/reset-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id_user: id, password: pwBaru })
+            }, 15000).then(function (res) {
+              if (res.ok === false || res.success === false || res.error) throw new Error(res.error || res.message || 'Gagal reset password');
               toast('Password berhasil direset.');
-            })
-            .catch(function (err) {
+            }).catch(function (err) {
               toast(err.message || 'Gagal reset password.');
             });
-        });
-      };
-    });
-      // Ikat tombol Nonaktifkan / Aktifkan
+          });
+        };
+      });
+
       list.querySelectorAll('[data-disable-user]').forEach(function (btn) {
         btn.onclick = function () {
           var id = btn.getAttribute('data-disable-user');
           var u = userOwnerCache.find(function (x) { return String(x.id_user) === String(id); });
           var statusBaru = (u && String(u.status || '').toUpperCase() === 'AKTIF') ? 'NONAKTIF' : 'AKTIF';
           if (!confirm('Ubah status pengguna ini menjadi ' + statusBaru + '?')) return;
-          fetch(WORKER_D1_URL + '/users/status', {
+          ambilJson(WORKER_D1_URL + '/users/status', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id_user: id, status: statusBaru })
-          })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.error || 'Gagal mengubah status');
-              toast('Status pengguna diubah ke ' + statusBaru + '.');
-              muatDaftarUserOwner();
-            })
-            .catch(function (err) { toast('Gagal: ' + err.message); });
+          }, 15000).then(function (res) {
+            if (res.ok === false || res.success === false || res.error) throw new Error(res.error || res.message || 'Gagal mengubah status');
+            toast('Status pengguna diubah ke ' + statusBaru + '.');
+            muatDaftarUserOwner();
+          }).catch(function (err) { toast('Gagal: ' + err.message); });
         };
       });
 
       box.textContent = 'Daftar pengguna berhasil dimuat dari D1 (' + userOwnerCache.length + ').';
+    }).catch(function (err) {
+      console.error('[UserOwner] Gagal memuat pengguna D1:', err);
+      box.textContent = 'Gagal memuat pengguna dari D1: ' + (err.message || 'Kesalahan tidak diketahui');
+      list.innerHTML = '<p class="redup kecil">Periksa koneksi Worker D1, lalu tekan "Muat ulang".</p>';
     });
   }
   function renderAtur() {
