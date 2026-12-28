@@ -3,7 +3,7 @@
   'use strict';
 
   var API_URL = 'https://script.google.com/macros/s/AKfycbxHwXFejswZ4OxxWM1ulxg5dNcZ3WUTPe_e4ssxP2XfIOOhrSwLpUMV2WVBaUKnKqhy/exec';
-  var CF_API_URL = 'https://kasir-gravion-api.angkasuci.workers.dev';
+  var CF_API_URL = 'https://api.virion.my.id';
   var USE_CLOUDFLARE_READ = true; // Set false jika ingin kembali sementara ke GAS
 
   var STICKY_STORAGE_KEY = 'KPG_STICKY_CID_MAP_V2';
