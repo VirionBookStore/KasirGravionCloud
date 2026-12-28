@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  var WORKER_D1_URL = (window.KPG_WORKER_URL || (window.KPGApi && KPGApi.workerUrl) || 'https://kasir-gravion-api.angkasuci.workers.dev').replace(/\/+$/, '');
+  var WORKER_D1_URL = (window.KPG_WORKER_URL || (window.KPGApi && KPGApi.workerUrl)) || 'https://api.virion.my.id';
 
   // ---------- KONFIG gambar: ganti logo/foto cukup di sini (atau timpa berkas di img/) ----------
   var KONFIG = {
