@@ -4527,26 +4527,49 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
       }
     }
 
+    function terlihatLinkAtauIdDrive(nilai) {
+      var s = String(nilai || '').trim();
+      if (!s || /^https?:\/\/img\.virion\.my\.id\//i.test(s)) return false;
+      return /drive\.google\.com|docs\.google\.com|googleusercontent\.com/i.test(s) || /^[a-zA-Z0-9_-]{20,}$/.test(s);
+    }
+
     function kirimImportKeD1(rows, chunkSize, mode, onProgress) {
+      var modeAktif = mode || 'new';
+      var adaDrive = modeAktif === 'update' && rows.some(function (r) { return terlihatLinkAtauIdDrive(r && r.foto); });
+      var ukuranEfektif = adaDrive ? 10 : (chunkSize || 100);
       var chunks = [];
-      for (var i = 0; i < rows.length; i += chunkSize) {
-        chunks.push(rows.slice(i, i + chunkSize));
+      for (var i = 0; i < rows.length; i += ukuranEfektif) {
+        chunks.push(rows.slice(i, i + ukuranEfektif));
       }
       var totalProcessed = 0;
       var allFailed = [];
+      var token = tokenAktif();
+      var headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+
       return chunks.reduce(function (chain, chunk, idx) {
         return chain.then(function () {
-          if (onProgress) onProgress(idx + 1, chunks.length);
+          if (onProgress) onProgress(idx + 1, chunks.length, Math.min((idx + 1) * ukuranEfektif, rows.length), rows.length, adaDrive);
           return fetch(WORKER_D1_URL + '/barang/import', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: chunk, mode: mode || 'new' })
-          }).then(function (r) { return r.json(); }).then(function (res) {
-            if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal import ke D1');
+            headers: headers,
+            body: JSON.stringify({ items: chunk, mode: modeAktif })
+          }).then(function (r) {
+            return r.text().then(function (txt) {
+              var res = null;
+              try { res = JSON.parse(txt); } catch (e) {}
+              if (!r.ok || !res || !res.ok) throw new Error((res && res.error) || ('Gagal import ke D1 (HTTP ' + r.status + ')'));
+              return res;
+            });
+          }).then(function (res) {
             totalProcessed += Number(res.processed) || 0;
             if (Array.isArray(res.failedItems)) {
               allFailed = allFailed.concat(res.failedItems);
             }
+          }).catch(function (err) {
+            chunk.forEach(function (it) {
+              allFailed.push(Object.assign({}, it, { alasan_gagal: err && err.message ? err.message : String(err) }));
+            });
           });
         });
       }, Promise.resolve()).then(function () {
@@ -4601,11 +4624,20 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
         if (!rows.length) return toast('File Excel kosong.');
         if (!Object.prototype.hasOwnProperty.call(rows[0], 'id_barang')) return toast('Header wajib memiliki kolom id_barang.');
         if (!confirm('Update ' + rows.length + ' baris perubahan barang di Cloudflare D1?\n(Hanya kolom yang diisi saja yang berubah.)')) return;
-        kirimImportKeD1(rows, 100, 'update', function (part, total) {
-          if (boxExcel) boxExcel.textContent = 'Memperbarui data barang di D1 (paket ' + part + ' dari ' + total + ')...';
+        kirimImportKeD1(rows, 100, 'update', function (part, total, diproses, totalBaris, adaDrive) {
+          if (boxExcel) {
+            boxExcel.textContent = 'Memperbarui ' + diproses + ' / ' + totalBaris + ' barang (paket ' + part + ' dari ' + total + (adaDrive ? ', mutasi Drive -> R2' : '') + ')...';
+          }
         }).then(function (hasil) {
+          produkKasirCache = null;
+          dataKatalogServer = [];
           katalogLastFetchAt = 0;
+          __lastKelolaSig = '';
+          __lastPosSig = '';
           tampilkanHasilImportD1('Update Perubahan Barang Selesai', hasil, 'gagal-update-barang');
+          if ($('#hal-produk') && $('#hal-produk').classList.contains('aktif')) {
+            muatKatalogServer(true).catch(function () {});
+          }
         }).catch(function (err) {
           if (boxExcel) boxExcel.innerHTML = '<b style="color:#c0392b">Gagal update barang:</b> ' + esc(err.message);
         });
