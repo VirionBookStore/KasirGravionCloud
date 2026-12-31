@@ -2980,22 +2980,67 @@ sel.value = cabangTransaksiAktif || '';
       });
   }
   function aturStokCabang(p) {
-    if (String(tokenAktif() || '').startsWith('d1_')) {
-      return toast('⚠ Edit stok cabang langsung belum tersedia di API Cloudflare D1. Gunakan menu Stok Masuk atau Tambah Stock Cabang (Excel) di Atur.');
-    }
-    var idCabangStok = String(p.id_cabang || cabangKatalogAktif || '');
-    if (!idCabangStok) return toast('Pilih cabang tertentu sebelum mengatur stok.');
+    var idCabangStok = String(p.id_cabang || cabangKatalogAktif || (filterKatalogOwner && filterKatalogOwner !== 'SEMUA' ? filterKatalogOwner : '') || '');
+    if (!idCabangStok) return toast('Pilih cabang tertentu pada filter katalog sebelum mengatur stok.');
     var stok = prompt('Masukkan jumlah stok akhir untuk ' + p.nama + ' di cabang ' + idCabangStok + ':', String(p.stok));
     if (stok === null) return;
     var n = Number(stok);
     if (!Number.isInteger(n) || n < 0) return toast('Stok harus bilangan bulat nol atau lebih.');
     var rak = prompt('Lokasi rak (kosongkan jika tidak ada):', p.lokasi_rak || '');
     if (rak === null) return;
-    KPGApi.call('saveStokCabang', { token: tokenAktif(), id_cabang: idCabangStok, id_barang: p.id, stok: n, lokasi_rak: rak })
-      .then(function () { return muatKatalogServer(true); })
-      .then(function () { if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif) return muatBarangUntukCabang(cabangTransaksiAktif); })
-      .then(function () { toast('Stok cabang berhasil disimpan di server.'); })
-      .catch(function (e) { toast('Gagal menyimpan stok: ' + e.message); });
+
+    var token = tokenAktif();
+    var isD1 = String(token || '').startsWith('d1_');
+
+    var req = isD1
+      ? fetch(WORKER_D1_URL + '/stok-cabang/update', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({
+            id_cabang: idCabangStok,
+            id_barang: p.id,
+            stok: n,
+            lokasi_rak: String(rak || '').trim()
+          })
+        }).then(function (r) {
+          return r.text().then(function (txt) {
+            var res = null;
+            try { res = JSON.parse(txt); } catch (e) {}
+            if (!r.ok || !res || res.ok === false) {
+              throw new Error((res && res.error) || ('Gagal update stok D1 (HTTP ' + r.status + ')'));
+            }
+            return res;
+          });
+        })
+      : KPGApi.call('saveStokCabang', { token: token, id_cabang: idCabangStok, id_barang: p.id, stok: n, lokasi_rak: rak });
+
+    req.then(function () {
+      dataKatalogServer.forEach(function (row) {
+        if (String(row.id_barang || row.id) === String(p.id) && String(row.id_cabang || '') === idCabangStok) {
+          row.stok = n;
+          row.lokasi_rak = String(rak || '').trim();
+        }
+      });
+      if (!D.stokPerCabang) D.stokPerCabang = {};
+      if (!D.stokPerCabang[idCabangStok]) D.stokPerCabang[idCabangStok] = {};
+      D.stokPerCabang[idCabangStok][String(p.id)] = n;
+      produkKasirCache = null;
+      katalogLastFetchAt = 0;
+      __lastKelolaSig = '';
+      __lastPosSig = '';
+      simpan();
+      renderKelola();
+      if (pengguna && pengguna.peran === 'owner' && cabangTransaksiAktif === idCabangStok) {
+        return muatBarangUntukCabang(cabangTransaksiAktif);
+      }
+    }).then(function () {
+      toast('Stok & lokasi rak cabang berhasil disimpan.');
+    }).catch(function (e) {
+      toast('Gagal menyimpan stok: ' + (e && e.message ? e.message : e));
+    });
   }
 
   function formKategori() {
