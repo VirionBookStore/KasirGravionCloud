@@ -3604,6 +3604,16 @@ sel.value = cabangTransaksiAktif || '';
   };
 }
 
+  var KUNCI_HIDE_ATUR = 'kpg-hide-atur-v1';
+  function muatStateHideAtur() {
+    var def = { users: false, promo: false, retur: false, masuk: false };
+    try { return Object.assign(def, JSON.parse(localStorage.getItem(KUNCI_HIDE_ATUR) || '{}')); }
+    catch (e) { return def; }
+  }
+  function simpanStateHideAtur(st) {
+    try { localStorage.setItem(KUNCI_HIDE_ATUR, JSON.stringify(st)); } catch (e) {}
+  }
+
   function muatDaftarUserOwner() {
     var box = $('#statusUserOwner'), list = $('#daftarUserOwner');
     if (!box || !list || !isOwner()) return;
@@ -3621,10 +3631,17 @@ sel.value = cabangTransaksiAktif || '';
       bar.style.cssText = 'display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap;';
       bar.innerHTML =
         '<button type="button" class="tombol utama" id="btnTambahUserBaru">+ Tambah baru</button>' +
-        '<button type="button" class="tombol" id="btnMuatUlangUserD1">Muat ulang</button>';
+        '<button type="button" class="tombol" id="btnMuatUlangUserD1">Muat ulang</button>' +
+        '<button type="button" class="tombol" id="btnToggleHideUser">Hide daftar</button>';
       box.parentNode.insertBefore(bar, list);
       bar.querySelector('#btnTambahUserBaru').onclick = function () { bukaModalUserOwner(null); };
       bar.querySelector('#btnMuatUlangUserD1').onclick = function () { muatDaftarUserOwner(); };
+      bar.querySelector('#btnToggleHideUser').onclick = function () {
+        var st = muatStateHideAtur();
+        st.users = !st.users;
+        simpanStateHideAtur(st);
+        muatDaftarUserOwner();
+      };
     }
 
     box.textContent = 'Memuat daftar pengguna dari Cloudflare D1...';
@@ -3726,9 +3743,19 @@ sel.value = cabangTransaksiAktif || '';
         return !!(u.id_user || u.username || u.nama);
       });
 
+      var hideUsers = !!muatStateHideAtur().users;
+      var btnHideUser = document.getElementById('btnToggleHideUser');
+      if (btnHideUser) btnHideUser.textContent = hideUsers ? 'Tampilkan daftar (' + userOwnerCache.length + ')' : 'Hide daftar';
+
       if (!userOwnerCache.length) {
         box.textContent = 'Belum ada pengguna di D1 (0).';
         list.innerHTML = '<p class="redup kecil">Klik "+ Tambah baru" untuk membuat akun.</p>';
+        return;
+      }
+
+      if (hideUsers) {
+        box.textContent = 'Daftar pengguna disembunyikan (' + userOwnerCache.length + ' akun).';
+        list.innerHTML = '<p class="redup kecil">List pengguna di-hide agar panel lebih ringkas. Klik <b>Tampilkan daftar</b> untuk membuka.</p>';
         return;
       }
 
@@ -4670,9 +4697,28 @@ if (btnRefreshUserOwner) btnRefreshUserOwner.onclick = muatDaftarUserOwner;
           if (!json.ok) throw new Error(json.error || 'Gagal memuat promo');
           var rows = json.data || [];
           cachePromoD1 = rows;
-          if (statusSubAtur) statusSubAtur.textContent = 'Menampilkan ' + rows.length + ' baris promo.';
+          var stHide = muatStateHideAtur();
+          var hidePromo = !!stHide.promo;
+          if (statusSubAtur) {
+            statusSubAtur.innerHTML = 'Menampilkan ' + rows.length + ' baris promo. ' +
+              '<button type="button" class="tombol kecil" id="btnToggleHidePromo" style="margin-left:6px">' +
+              (hidePromo ? 'Tampilkan list promo' : 'Hide list promo') + '</button>';
+            var btnHp = document.getElementById('btnToggleHidePromo');
+            if (btnHp) {
+              btnHp.onclick = function () {
+                var s = muatStateHideAtur();
+                s.promo = !s.promo;
+                simpanStateHideAtur(s);
+                muatSubMenuAtur('promo');
+              };
+            }
+          }
           if (!rows.length) {
             isiSubAtur.innerHTML = '<p class="redup kecil">Belum ada data promo di D1.</p>';
+            return;
+          }
+          if (hidePromo) {
+            isiSubAtur.innerHTML = '<p class="redup kecil">List promo disembunyikan (' + rows.length + ' item). Klik <b>Tampilkan list promo</b> untuk membuka.</p>';
             return;
           }
           var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
